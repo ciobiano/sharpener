@@ -1340,9 +1340,22 @@ fn send_button(ui: &mut Ui, ready: bool, docked: bool) -> egui::Response {
     resp.on_hover_text("Send (Return)")
 }
 
+fn capitalize(slug: &str) -> String {
+    slug.split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Agent ids as names people read: "Claude Code", "any agent".
 fn agent_names(ed: &Editor, ids: &[String]) -> String {
-    let names: Vec<&str> = ids
+    let names: Vec<String> = ids
         .iter()
         .map(|id| {
             if id == comments::ANY_AGENT {
@@ -1351,22 +1364,27 @@ fn agent_names(ed: &Editor, ids: &[String]) -> String {
                 ed.comments.name(id)
             }
         })
+        .map(|n| match n.strip_prefix("agent:") {
+            // An agent the project has no record of: show its slug as words.
+            Some(slug) => capitalize(slug),
+            None => n.to_string(),
+        })
         .collect();
     match names.as_slice() {
         [] => "agents".into(),
-        [one] => (*one).into(),
+        [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
 /// The agents the waiting comments are for.
-fn pending_recipients(ed: &Editor) -> Vec<String> {
+fn pending_recipients(ed: &Editor, pending: &[(String, String)]) -> Vec<String> {
     let mut who: Vec<String> = Vec::new();
-    for (t, m) in ed.comments.pending() {
-        if let Some(th) = ed.comments.thread(&t)
-            && let Some(i) = th.messages.iter().position(|x| x.id == m)
+    for (t, m) in pending {
+        if let Some(th) = ed.comments.thread(t)
+            && let Some(i) = th.messages.iter().position(|x| x.id == *m)
         {
-            for r in th.agent_recipients(i) {
+            for r in ed.comments.recipients(t, i) {
                 if !who.contains(&r) {
                     who.push(r);
                 }
@@ -1385,7 +1403,7 @@ fn route(ed: &mut Editor, thread_id: &str) {
     let Some(i) = t.messages.len().checked_sub(1) else {
         return;
     };
-    let recipients = t.agent_recipients(i);
+    let recipients = ed.comments.recipients(thread_id, i);
     if recipients.is_empty() {
         return;
     }
@@ -1407,23 +1425,29 @@ fn route(ed: &mut Editor, thread_id: &str) {
     }
 }
 
-/// Send every waiting comment: one message per set of recipients, listing all of theirs.
-/// Returns how many went out. With no agent listening they stay put.
-fn send_pending(ed: &mut Editor) -> Result<usize, String> {
+/// What [`send_pending`] did.
+#[derive(Debug, Default, PartialEq)]
+struct Sent {
+    /// Comments that went out.
+    sent: usize,
+    /// Held comments with nobody to go to, no longer waiting.
+    dropped: usize,
+    /// Agents named by comments that stay waiting because none is listening as them.
+    missing: Vec<String>,
+}
+
+/// Send the waiting comments: one message per connected listener, listing all of the
+/// comments for it. A comment goes out only when every agent it is for is listening
+/// (the bus starts new listeners at the latest event, so a comment sent to a name
+/// nobody listens as would be lost); the rest stay waiting.
+fn send_pending(ed: &mut Editor) -> Result<Sent, String> {
     let pending = ed.comments.pending();
+    let mut done = Sent::default();
     if pending.is_empty() {
-        return Ok(0);
+        return Ok(done);
     }
-    if ed.comments.connected_agents.is_empty() {
-        return Err(
-            "No agent is listening, so the comments are still waiting. Start your \
-                    agent with the Sketch channel, or ask it to check the Sketch comments."
-                .into(),
-        );
-    }
-    // (recipients, the (thread, message) ids for them)
-    type Group = (Vec<String>, Vec<(String, String)>);
-    let mut groups: Vec<Group> = Vec::new();
+    // (thread, message, who it is for)
+    let mut items: Vec<(String, String, Vec<String>)> = Vec::new();
     for (t, m) in &pending {
         let Some(i) = ed
             .comments
@@ -1432,40 +1456,86 @@ fn send_pending(ed: &mut Editor) -> Result<usize, String> {
         else {
             continue;
         };
-        let mut r = ed.comments.thread(t).unwrap().agent_recipients(i);
-        r.sort();
-        let item = (t.clone(), m.clone());
-        match groups.iter_mut().find(|(k, _)| *k == r) {
-            Some((_, v)) => v.push(item),
-            None => groups.push((r, vec![item])),
+        let r = ed.comments.recipients(t, i);
+        if r.is_empty() {
+            ed.comments.set_pending(t, m, false);
+            done.dropped += 1;
+        } else {
+            items.push((t.clone(), m.clone(), r));
         }
     }
-    for (recipients, mut items) in groups {
-        if recipients.is_empty() {
+    if items.is_empty() {
+        return Ok(done);
+    }
+    if ed.comments.connected_agents.is_empty() {
+        return Err(
+            "No agent is listening, so the comments are still waiting. Start your \
+                    agent with the Sketch channel, or ask it to check the Sketch comments."
+                .into(),
+        );
+    }
+    let listening = |id: &str| {
+        id == comments::ANY_AGENT || ed.comments.connected_agents.iter().any(|a| a.id == id)
+    };
+    let mut go: Vec<(String, String, Vec<String>)> = Vec::new();
+    for item in items {
+        let absent: Vec<String> = item.2.iter().filter(|r| !listening(r)).cloned().collect();
+        if absent.is_empty() {
+            go.push(item);
+        } else {
+            for r in absent {
+                let name = agent_names(ed, std::slice::from_ref(&r));
+                if !done.missing.contains(&name) {
+                    done.missing.push(name);
+                }
+            }
+        }
+    }
+    // One message per listener, so an @agent comment and an @Claude Code comment reach
+    // Claude Code together.
+    let listeners: Vec<String> = ed
+        .comments
+        .connected_agents
+        .iter()
+        .map(|a| a.id.clone())
+        .collect();
+    let mut reached: Vec<(String, String)> = Vec::new();
+    for l in listeners {
+        let mut mine: Vec<(String, String)> = go
+            .iter()
+            .filter(|(.., r)| r.iter().any(|x| *x == l || x == comments::ANY_AGENT))
+            .map(|(t, m, _)| (t.clone(), m.clone()))
+            .collect();
+        if mine.is_empty() {
             continue;
         }
-        let (thread_id, message_id) = items.remove(0);
+        reached.extend(mine.iter().cloned());
+        let (thread_id, message_id) = mine.remove(0);
         ed.requests.push(AppRequest::CommentMention {
-            recipients,
+            recipients: vec![l],
             thread_id,
             message_id,
-            also: items,
+            also: mine,
         });
     }
-    for (t, m) in &pending {
+    reached.sort();
+    reached.dedup();
+    for (t, m) in &reached {
         ed.comments.set_pending(t, m, false);
     }
-    Ok(pending.len())
+    done.sent = reached.len();
+    Ok(done)
 }
 
 /// "3 comments waiting for Claude Code · Send", over the top of the canvas while comments
 /// are held back.
 fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>) {
-    let n = ed.comments.pending().len();
+    let pending = ed.comments.pending();
+    let n = pending.len();
     if n == 0 {
         return;
     }
-    let who = agent_names(ed, &pending_recipients(ed));
+    let who = agent_names(ed, &pending_recipients(ed, &pending));
     egui::Area::new(Id::new("comment-send-bar"))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_TOP)
@@ -1530,10 +1600,32 @@ fn apply(ed: &mut Editor, st: &mut CommentsUi, acts: Vec<Act>) {
                 st.show(ed, &id);
                 Ok(())
             }
-            Act::SendPending => send_pending(ed).map(|n| {
-                if n > 0 {
+            Act::SendPending => send_pending(ed).map(|r| {
+                if r.sent + r.dropped > 0 {
                     changed = true;
-                    ed.status = format!("Sent {} to the agent", plural(n, "comment", "comments"));
+                }
+                let mut say = Vec::new();
+                if r.sent > 0 {
+                    say.push(format!("Sent {}", plural(r.sent, "comment", "comments")));
+                }
+                if r.dropped > 0 {
+                    say.push(format!(
+                        "dropped {} with no agent to go to",
+                        plural(r.dropped, "comment", "comments")
+                    ));
+                }
+                if !r.missing.is_empty() {
+                    say.push(format!(
+                        "still waiting: no agent is listening as {}",
+                        r.missing.join(", ")
+                    ));
+                }
+                if !say.is_empty() {
+                    let mut s = say.join("; ");
+                    if let Some(c) = s.get_mut(..1) {
+                        c.make_ascii_uppercase();
+                    }
+                    ed.status = s;
                 }
             }),
             Act::Select(id) => {
@@ -1565,6 +1657,10 @@ fn apply(ed: &mut Editor, st: &mut CommentsUi, acts: Vec<Act>) {
             }
             Act::Status(t, s) => {
                 changed = true;
+                if s == Status::Resolved {
+                    // A closed thread has nothing left to send.
+                    ed.comments.drop_pending(&t);
+                }
                 ed.comments.set_status(&t, s, &me, now)
             }
             Act::DeleteMessage(t, m) => {
@@ -1957,13 +2053,13 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
         .color(p.tertiary)
         .size(theme::SECONDARY),
     );
-    let pending = ed.comments.pending().len();
-    if pending > 0
+    let pending = ed.comments.pending();
+    if !pending.is_empty()
         && ui
             .button(format!(
                 "Send {} to {}",
-                plural(pending, "comment", "comments"),
-                agent_names(ed, &pending_recipients(ed))
+                plural(pending.len(), "comment", "comments"),
+                agent_names(ed, &pending_recipients(ed, &pending))
             ))
             .clicked()
     {
@@ -2336,22 +2432,17 @@ mod tests {
         assert!(sent(&mut ed).is_empty());
         assert_eq!(ed.comments.pending().len(), 3);
         assert!(ed.status.contains("No agent is listening"), "{}", ed.status);
-        // Send: one message per set of recipients, in the order they were written.
+        // Send: one message per listener, in the order the comments were written.
         ed.comments
             .connected_agents
             .push(Author::agent(Some("claude-code")));
         apply(&mut ed, &mut st, vec![Act::SendPending]);
-        let mut out = sent(&mut ed);
+        let out = sent(&mut ed);
         let first = |t: &str| ed.comments.thread(t).unwrap().messages[0].id.clone();
-        out.sort();
-        let mut want = vec![
-            (vec!["agent".to_string()], vec![first(&c)]),
-            (
-                vec![comments::CLAUDE_CODE.to_string()],
-                vec![first(&a), first(&b)],
-            ),
-        ];
-        want.sort();
+        let want = vec![(
+            vec![comments::CLAUDE_CODE.to_string()],
+            vec![first(&a), first(&b), first(&c)],
+        )];
         assert_eq!(out, want);
         assert!(ed.comments.pending().is_empty());
         // Replies in an agent's thread wait for Send too.
@@ -2359,8 +2450,108 @@ mod tests {
         assert!(sent(&mut ed).is_empty());
         assert_eq!(ed.comments.pending().len(), 1);
         // If the agent picks the thread up itself, it is no longer waiting.
-        assert!(ed.comments.clear_pending(&a));
+        assert!(ed.comments.clear_pending(&a, "agent:claude-code"));
         assert!(ed.comments.pending().is_empty());
+    }
+
+    fn first_id(ed: &Editor, t: &str) -> String {
+        ed.comments.thread(t).unwrap().messages[0].id.clone()
+    }
+
+    #[test]
+    fn send_keeps_comments_for_agents_nobody_listens_as() {
+        let mut ed = Editor::default();
+        let mut st = CommentsUi::default();
+        ed.comments
+            .connected_agents
+            .push(Author::agent(Some("claude-code")));
+        ed.comments
+            .connected_agents
+            .push(Author::agent(Some("Codex")));
+        let codex = post(&mut ed, &mut st, "@Codex swap the icon");
+        let claude = post(&mut ed, &mut st, "@Claude Code darker button");
+        // Codex's listener goes away before Send.
+        ed.comments.connected_agents.retain(|a| a.name != "Codex");
+        apply(&mut ed, &mut st, vec![Act::SendPending]);
+        assert_eq!(
+            sent(&mut ed),
+            vec![(
+                vec![comments::CLAUDE_CODE.to_string()],
+                vec![first_id(&ed, &claude)]
+            )]
+        );
+        assert_eq!(
+            ed.comments.pending(),
+            vec![(codex.clone(), first_id(&ed, &codex))]
+        );
+        assert!(ed.status.contains("Codex"), "{}", ed.status);
+        assert!(ed.status.contains("Sent 1 comment"), "{}", ed.status);
+    }
+
+    #[test]
+    fn send_counts_only_what_went_out() {
+        let mut ed = Editor::default();
+        let mut st = CommentsUi::default();
+        ed.comments
+            .connected_agents
+            .push(Author::agent(Some("claude-code")));
+        // A held comment that no agent is for (its recipients are gone).
+        let orphan = post(&mut ed, &mut st, "just a note");
+        let m = first_id(&ed, &orphan);
+        ed.comments.set_pending(&orphan, &m, true);
+        apply(&mut ed, &mut st, vec![Act::SendPending]);
+        assert!(sent(&mut ed).is_empty());
+        assert!(ed.comments.pending().is_empty(), "no longer waiting");
+        assert!(!ed.status.contains("Sent 1"), "{}", ed.status);
+    }
+
+    #[test]
+    fn resolving_a_thread_drops_its_held_comments() {
+        let mut ed = Editor::default();
+        let mut st = CommentsUi::default();
+        let t = post(&mut ed, &mut st, "@Claude Code darker button");
+        assert_eq!(ed.comments.pending().len(), 1);
+        apply(&mut ed, &mut st, vec![Act::Status(t, Status::Resolved)]);
+        assert!(ed.comments.pending().is_empty());
+    }
+
+    #[test]
+    fn a_plain_reply_goes_to_the_listener_that_matches_the_agent_in_the_thread() {
+        let mut ed = Editor::default();
+        ed.delivery = Delivery::Auto;
+        let mut st = CommentsUi::default();
+        ed.comments
+            .connected_agents
+            .push(Author::agent(Some("Codex")));
+        let t = post(&mut ed, &mut st, "@Codex swap the icon");
+        sent(&mut ed);
+        // Codex's MCP client names itself differently from its listener.
+        let me = Author::agent(Some("codex-mcp-client"));
+        ed.comments.reply(&t, &me, Draft::text("done"), 5).unwrap();
+        let f = reply(&mut ed, &mut st, &t, "bigger please");
+        assert_eq!(
+            sent(&mut ed),
+            vec![(vec!["agent:codex".to_string()], vec![f])]
+        );
+    }
+
+    #[test]
+    fn a_batch_for_one_listener_is_one_message() {
+        let mut ed = Editor::default();
+        let mut st = CommentsUi::default();
+        ed.comments
+            .connected_agents
+            .push(Author::agent(Some("claude-code")));
+        let a = post(&mut ed, &mut st, "@Claude Code tighten the header");
+        let b = post(&mut ed, &mut st, "@agent swap the icon");
+        apply(&mut ed, &mut st, vec![Act::SendPending]);
+        assert_eq!(
+            sent(&mut ed),
+            vec![(
+                vec![comments::CLAUDE_CODE.to_string()],
+                vec![first_id(&ed, &a), first_id(&ed, &b)]
+            )]
+        );
     }
 
     #[test]
