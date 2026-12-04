@@ -157,7 +157,7 @@ impl App {
         self.ed.status = msg.clone();
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("Sketch")
+            .set_title(crate::APP_NAME)
             .set_description(msg)
             .show();
     }
@@ -946,18 +946,20 @@ impl App {
         g.queue.present(frame);
 
         let title = if self.st.home.is_some() {
-            "Sketch".to_string()
+            crate::APP_NAME.to_string()
         } else if self.session.project.is_some() {
             format!(
-                "{} — {} — Sketch",
+                "{} — {} — {}",
                 self.st.project_name,
-                self.ed.page_name()
+                self.ed.page_name(),
+                crate::APP_NAME
             )
         } else {
             format!(
-                "{}{} — Sketch",
+                "{}{} — {}",
                 self.ed.doc.name,
-                if self.ed.is_dirty() { " •" } else { "" }
+                if self.ed.is_dirty() { " •" } else { "" },
+                crate::APP_NAME
             )
         };
         if title != self.title {
@@ -1121,7 +1123,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("Sketch")
+            .with_title(crate::APP_NAME)
             .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0));
         // The app id ties the window to the desktop entry in packaging/linux. On Wayland it is

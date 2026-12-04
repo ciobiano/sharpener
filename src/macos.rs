@@ -243,7 +243,11 @@ pub fn install_menu() -> NativeMenu {
         idx
     }
 
-    let quit = MenuItem::new("Quit Sketch", true, acc(cmd, Code::KeyQ));
+    let quit = MenuItem::new(
+        format!("Quit {}", crate::APP_NAME),
+        true,
+        acc(cmd, Code::KeyQ),
+    );
     cmds.insert(quit.id().clone(), MenuCmd::Quit);
     let updates = MenuItem::new("Check for Updates…", true, None);
     cmds.insert(updates.id().clone(), MenuCmd::CheckForUpdates);
@@ -257,10 +261,19 @@ pub fn install_menu() -> NativeMenu {
 
     let sep = PredefinedMenuItem::separator;
     let app_menu = Submenu::with_items(
-        "Sketch",
+        crate::APP_NAME,
         true,
         &[
-            &PredefinedMenuItem::about(Some("About Sketch"), None),
+            &PredefinedMenuItem::about(
+                Some("About Lastpage"),
+                Some(muda::AboutMetadata {
+                    name: Some(crate::APP_NAME.into()),
+                    credits: Some(
+                        "Forked from Sketch, originally created by Michael Shimeles.".into(),
+                    ),
+                    ..Default::default()
+                }),
+            ),
             &updates,
             &sep(),
             &PredefinedMenuItem::services(None),

@@ -1,6 +1,6 @@
-# Sketch
+# Lastpage
 
-This fork is maintained by [Ralph Obiano](https://github.com/ciobiano). The original
+Lastpage is maintained by [Ralph Obiano](https://github.com/ciobiano). The original
 [Sketch project](https://github.com/michaelshimeles/sketch) was created by Michael Shimeles.
 
 A native Rust infinite canvas for planning, working and sketching. It is modeled on the

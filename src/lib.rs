@@ -1,4 +1,4 @@
-//! Sketch: a native infinite canvas for planning, working and sketching.
+//! Lastpage: a native infinite canvas for planning, working and sketching.
 
 pub mod app;
 pub mod assets;
@@ -32,3 +32,6 @@ pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(format!("SKETCH_RS_{name}"))
         .or_else(|| std::env::var_os(format!("PAPER_RS_{name}")))
 }
+
+/// The name shown in the desktop app.
+pub const APP_NAME: &str = "Lastpage";
