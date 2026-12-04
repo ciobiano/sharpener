@@ -161,6 +161,11 @@ finish() {
 app=$work/Sketch.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$plist" "$app/Contents/Info.plist"
+# Bundle project and asset notices before signing.
+licenses="$app/Contents/Resources/Licenses"
+mkdir -p "$licenses"
+cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY.md "$licenses/"
+cp assets/fonts/OFL.txt "$licenses/Inter-OFL.txt"
 for bin in sketch-rs sketch-rs-mcp; do
   lipo -create -output "$app/Contents/MacOS/$bin" \
     "$target_dir/aarch64-apple-darwin/release/$bin" "$target_dir/x86_64-apple-darwin/release/$bin"

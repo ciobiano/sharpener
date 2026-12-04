@@ -1,5 +1,8 @@
 # Sketch
 
+This fork is maintained by [Ralph Obiano](https://github.com/ciobiano). The original
+[Sketch project](https://github.com/michaelshimeles/sketch) was created by Michael Shimeles.
+
 A native Rust infinite canvas for planning, working and sketching. It is modeled on the
 behavior of [Paper](https://paper.design) and built clean-room on `wgpu` + `winit` + `egui`.
 
