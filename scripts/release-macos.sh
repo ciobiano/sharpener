@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Build a universal (Apple Silicon + Intel) Sketch.app, sign it with a Developer ID certificate and
-# the hardened runtime, notarize and staple it, then package it as Sketch.dmg, itself signed,
+# Build a universal (Apple Silicon + Intel) Sharpener.app, sign it with a Developer ID certificate and
+# the hardened runtime, notarize and staple it, then package it as Sharpener.dmg, itself signed,
 # notarized and stapled, with the app icon as its volume icon. That file name is the release asset
-# the download page links to. Next to it go Sketch-<build>.zip, the app alone, and appcast.xml,
-# the signed update feed that points installed copies at that zip. Everything is written to
+# the download page links to. It also writes Sharpener-<build>.zip and, when enabled,
+# appcast.xml for automatic updates. Everything is written to
 # <cargo target dir>/universal-apple-darwin/release once every step has passed; a failed run
-# leaves the previous build's files there. Upload all three to a release tagged v<build> (the
-# script prints the command).
+# leaves the previous build's files there. Use a release tagged v<build> for distribution.
 #
 # The app has a version, CFBundleShortVersionString, which must match Cargo.toml, and a build,
 # CFBundleVersion, shown in brackets in About, e.g. 0.1.2 (0.1.3). Installed copies only offer a
@@ -22,31 +21,31 @@
 # Notarization credentials come from a notarytool keychain profile. Create it once with an
 # app-specific password from account.apple.com and the team ID shown in the certificate name:
 #
-#   xcrun notarytool store-credentials sketch-notary --apple-id you@example.com --team-id TEAMID
+#   xcrun notarytool store-credentials sharpener-notary --apple-id you@example.com --team-id TEAMID
 #
-# Updates are signed with the EdDSA key in the login keychain under the account sketch, whose
-# public half is SUPublicEDKey in packaging/macos/Info.plist. Keep an exported copy somewhere
+# Updates are signed with the EdDSA key in the login keychain under the account sharpener, whose
+# public half is supplied via SPARKLE_PUBLIC_KEY. Keep an exported copy somewhere
 # safe: installed copies accept no other key, so losing it ends their updates.
 #
-#   "$(scripts/fetch-sparkle.sh)/bin/generate_keys" --account sketch -x sketch-sparkle.key
-#   "$(scripts/fetch-sparkle.sh)/bin/generate_keys" --account sketch -f sketch-sparkle.key  # on a new Mac
+#   "$(scripts/fetch-sparkle.sh)/bin/generate_keys" --account sharpener -x sharpener-sparkle.key
+#   "$(scripts/fetch-sparkle.sh)/bin/generate_keys" --account sharpener -f sharpener-sparkle.key  # on a new Mac
 #
-# Releases go to the GitHub repository in SUFeedURL, so a fork that changes SUFeedURL and
-# SUPublicEDKey ships its own updates.
+# Builds include automatic updates only when APPCAST=1 and a Sharpener key is configured.
 #
 # Without a Developer ID certificate, SIGN_IDENTITY=- signs ad hoc. Gatekeeper rejects such a
 # build when it arrives quarantined, from a browser download say, so it suits the Mac that built
-# it. Copies installed there still update through Sparkle, which checks the EdDSA signature.
+# it.
 # Ad hoc builds skip notarizing and the hardened runtime, which would refuse to load an ad hoc
 # signed Sparkle.framework.
 #
 #   SIGN_IDENTITY    signing identity (default: the first "Developer ID Application" in the keychain;
 #                    - signs ad hoc)
-#   NOTARY_PROFILE   notarytool keychain profile (default: sketch-notary)
+#   NOTARY_PROFILE   notarytool keychain profile (default: sharpener-notary)
 #   NOTARY_KEYCHAIN  keychain holding that profile (default: the login keychain)
-#   SPARKLE_ACCOUNT  login keychain account of the update signing key (default: sketch)
+#   SPARKLE_ACCOUNT  login keychain account of the update signing key (default: sharpener)
 #   NOTARIZE=0       sign and package without notarizing or writing the update feed
-#   APPCAST=0|1      whether to write the update feed (default: 1 when notarizing or signing ad hoc)
+#   APPCAST=0|1      whether to write the update feed (default: 0)
+#   SPARKLE_PUBLIC_KEY  public EdDSA key for Sharpener updates (required with APPCAST=1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -56,16 +55,16 @@ identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's
 if [ "$identity" = - ]; then
   [ "${NOTARIZE:-0}" = 0 ] || { echo "ad hoc builds can't be notarized; unset NOTARIZE" >&2; exit 1; }
   notarize=0
-  appcast=${APPCAST:-1}
+  appcast=${APPCAST:-0}
   code_opts=()
   dmg_opts=()
 else
   notarize=${NOTARIZE:-1}
-  appcast=${APPCAST:-$notarize}
+  appcast=${APPCAST:-0}
   code_opts=(--options runtime --timestamp)
   dmg_opts=(--timestamp)
 fi
-notary=(--keychain-profile "${NOTARY_PROFILE:-sketch-notary}")
+notary=(--keychain-profile "${NOTARY_PROFILE:-sharpener-notary}")
 [ -z "${NOTARY_KEYCHAIN:-}" ] || notary+=(--keychain "$NOTARY_KEYCHAIN")
 if [ "$notarize" = 1 ] && ! xcrun notarytool history "${notary[@]}" >/dev/null; then
   echo "no notarytool credentials; create the profile described at the top of $0, set NOTARY_PROFILE, or set NOTARIZE=0" >&2
@@ -87,23 +86,20 @@ fi
 min_macos=$(plutil -extract LSMinimumSystemVersion raw "$plist")
 # Build for the oldest macOS the app supports rather than the compiler's default.
 export MACOSX_DEPLOYMENT_TARGET=$min_macos
-feed=$(plutil -extract SUFeedURL raw "$plist")
-repo=${feed%/releases/latest/download/appcast.xml}
-if [ "$repo" = "$feed" ]; then
-  echo "SUFeedURL in $plist isn't <GitHub repository>/releases/latest/download/appcast.xml" >&2
-  exit 1
-fi
+repo=https://github.com/ciobiano/sharpener
+bundle_id=$(plutil -extract CFBundleIdentifier raw "$plist")
 target_dir=$(cargo metadata --format-version 1 --no-deps | plutil -extract target_directory raw -o - -)
 out=$target_dir/universal-apple-darwin/release
 lock=$out.lock
-sparkle=$(scripts/fetch-sparkle.sh)
-sparkle_account=${SPARKLE_ACCOUNT:-sketch}
-sparkle_key=$(plutil -extract SUPublicEDKey raw "$plist")
 if [ "$appcast" = 1 ]; then
+  : "${SPARKLE_PUBLIC_KEY:?Set the public key for Sharpener updates}"
+  sparkle=$(scripts/fetch-sparkle.sh)
+  sparkle_account=${SPARKLE_ACCOUNT:-sharpener}
+  sparkle_key=$SPARKLE_PUBLIC_KEY
   key=$("$sparkle/bin/generate_keys" --account "$sparkle_account" -p 2>/dev/null || true)
   if [ "$key" != "$sparkle_key" ]; then
     echo "the login keychain's update signing key (account $sparkle_account) is '$key', but the app trusts $sparkle_key." >&2
-    echo "Import the exported key with $sparkle/bin/generate_keys --account $sparkle_account -f <file>; never generate a new one." >&2
+    echo "Use the public key for this account, or import the existing Sharpener key on this Mac." >&2
     exit 1
   fi
 fi
@@ -158,9 +154,17 @@ finish() {
     echo "built $f"
   done
 }
-app=$work/Sketch.app
+app=$work/Sharpener.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$plist" "$app/Contents/Info.plist"
+if [ "$appcast" = 1 ]; then
+  app_plist="$app/Contents/Info.plist"
+  plutil -insert SUFeedURL -string "$repo/releases/latest/download/appcast.xml" "$app_plist"
+  plutil -insert SUPublicEDKey -string "$sparkle_key" "$app_plist"
+  plutil -insert SURequireSignedFeed -bool true "$app_plist"
+  plutil -insert SUVerifyUpdateBeforeExtraction -bool true "$app_plist"
+  plutil -insert SUEnableAutomaticChecks -bool true "$app_plist"
+fi
 # Bundle project and asset notices before signing.
 licenses="$app/Contents/Resources/Licenses"
 mkdir -p "$licenses"
@@ -177,39 +181,41 @@ for size in 16 32 128 256 512; do
   sips -s format png -z $((size * 2)) $((size * 2)) site/scripts/brand/icon.svg --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$iconset"
-# The app isn't sandboxed, so Sparkle's XPC services aren't needed; headers and modules are
-# build-time only.
-framework=$app/Contents/Frameworks/Sparkle.framework
-ditto "$sparkle/Sparkle.framework" "$framework"
-for part in XPCServices Headers PrivateHeaders Modules; do
-  rm -rf "${framework:?}/$part" "${framework:?}/Versions/B/$part"
-done
-# Sparkle's license asks for its notices to ship with it.
-cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
+if [ "$appcast" = 1 ]; then
+  # The app isn't sandboxed, so Sparkle's XPC services aren't needed; headers and modules are
+  # build-time only.
+  framework=$app/Contents/Frameworks/Sparkle.framework
+  ditto "$sparkle/Sparkle.framework" "$framework"
+  for part in XPCServices Headers PrivateHeaders Modules; do
+    rm -rf "${framework:?}/$part" "${framework:?}/Versions/B/$part"
+  done
+  # Sparkle's license asks for its notices to ship with it.
+  cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 
-echo "signing as $identity"
-# Inside out: Sparkle's helpers, the framework and the MCP bridge before the app. The hardened
-# runtime loads Sparkle.framework only when it is signed by the app's own team.
-for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework"; do
-  codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$code"
-done
-codesign --force ${code_opts[@]+"${code_opts[@]}"} --identifier com.heyfabrika.sketch.mcp --sign "$identity" "$app/Contents/MacOS/sketch-rs-mcp"
+  echo "signing as $identity"
+  # Inside out: Sparkle's helpers, the framework and the MCP bridge before the app. The hardened
+  # runtime loads Sparkle.framework only when it is signed by the app's own team.
+  for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework"; do
+    codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$code"
+  done
+fi
+codesign --force ${code_opts[@]+"${code_opts[@]}"} --identifier "$bundle_id.mcp" --sign "$identity" "$app/Contents/MacOS/sketch-rs-mcp"
 codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [ "$notarize" = 1 ]; then
-  ditto -c -k --keepParent "$app" "$tmp/Sketch.zip"
-  notarize "$tmp/Sketch.zip" "$app"
+  ditto -c -k --keepParent "$app" "$tmp/Sharpener.zip"
+  notarize "$tmp/Sharpener.zip" "$app"
 fi
 
-dmg=$work/Sketch.dmg
+dmg=$work/Sharpener.dmg
 stage=$tmp/dmg
 mkdir "$stage" "$tmp/mnt" "$tmp/check"
-ditto "$app" "$stage/Sketch.app"
+ditto "$app" "$stage/Sharpener.app"
 ln -s /Applications "$stage/Applications"
 cp "$app/Contents/Resources/AppIcon.icns" "$stage/.VolumeIcon.icns"
 # -srcfolder drops the volume's custom-icon flag, so it is set on a writable image that is then
 # compressed.
-hdiutil create -volname Sketch -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
+hdiutil create -volname Sharpener -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
 hdiutil attach -nobrowse -noautoopen -mountpoint "$tmp/mnt" "$tmp/rw.dmg" >/dev/null
 SetFile -a C "$tmp/mnt"
 hdiutil detach "$tmp/mnt" >/dev/null
@@ -222,13 +228,13 @@ if [ "$notarize" = 1 ]; then
 fi
 # Check the app as a user gets it: dragged out of the finished DMG.
 hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$tmp/check" "$dmg" >/dev/null
-ditto "$tmp/check/Sketch.app" "$tmp/copied/Sketch.app"
+ditto "$tmp/check/Sharpener.app" "$tmp/copied/Sharpener.app"
 hdiutil detach "$tmp/check" >/dev/null
-codesign --verify --deep --strict "$tmp/copied/Sketch.app"
-[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/Sketch.app"
+codesign --verify --deep --strict "$tmp/copied/Sharpener.app"
+[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/Sharpener.app"
 
 # ditto keeps the signature and the stapled ticket; plain zip does not.
-zip=$work/Sketch-$build.zip
+zip=$work/Sharpener-$build.zip
 ditto -c -k --keepParent "$app" "$zip"
 [ "$appcast" = 1 ] || { finish; exit 0; }
 
@@ -244,10 +250,10 @@ cat > "$appcast" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Sketch</title>
+    <title>Sharpener</title>
     <link>$repo</link>
     <item>
-      <title>Sketch $label</title>
+      <title>Sharpener $label</title>
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
       <sparkle:version>$build</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
@@ -263,4 +269,4 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
 finish
-echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sketch $label\" $out/Sketch.dmg $out/$(basename "$zip") $out/appcast.xml"
+echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\" $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"

@@ -1,6 +1,6 @@
-# Sketch site
+# Sharpener site
 
-The download page for [Sketch](https://github.com/michaelshimeles/sketch): one prerendered
+The download page for [Sharpener](https://github.com/ciobiano/sharpener): one prerendered
 SvelteKit page, built for Vercel. It self-hosts its font and loads no scripts
 from other sites.
 
@@ -12,9 +12,9 @@ Web Analytics on in the Vercel project's Analytics tab, or the script returns 40
 records nothing.
 
 `/download` is a Vercel function that answers with a 302 to
-`https://github.com/michaelshimeles/sketch/releases/latest/download/Sketch.dmg`, the
-universal app that `scripts/release-macos.sh` builds, so the button works once the newest
-published Sketch release includes `Sketch.dmg`.
+`https://github.com/ciobiano/sharpener/releases/download/v1.0.1/Sharpener.dmg`, the
+universal app that `scripts/release-macos.sh` builds, so the button works once the matching
+Sharpener release includes `Sharpener.dmg`.
 
 ## Develop
 
@@ -36,7 +36,7 @@ npm run preview   # serves the build, including /download
   canvas. The page draws it live in HTML and SVG, with hand-drawn shapes from rough.js.
 - The feature cards: `src/lib/cards/`, one looping animation per card.
 - Version, name, title, description and URLs: `src/lib/site.ts`. Bump `VERSION` when a release ships.
-- `static/robots.txt` and `static/sitemap.xml` repeat the site URL; update them if `SITE_URL` changes.
+- Set `VITE_SHARPENER_SITE_URL` to the public site origin at build time.
 
 ## Images
 
@@ -65,5 +65,4 @@ framework preset is SvelteKit and needs no other settings. Vercel builds every p
 repository, including commits that only touch the app, unless the project has an Ignored Build
 Step.
 
-The canonical URL and the social card URLs come from `SITE_URL` in `src/lib/site.ts`, so every
-deployment, previews included, points them at the production domain.
+Set `VITE_SHARPENER_SITE_URL` when a public domain is ready. Local builds omit the canonical URL.

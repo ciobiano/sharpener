@@ -1,5 +1,5 @@
 //! `sketch-rs-mcp`: MCP over stdio for clients that can't speak HTTP, relayed to the running
-//! Sketch app (`http://127.0.0.1:29980/mcp`, or `$SKETCH_RS_MCP_PORT`).
+//! Sharpener app (`http://127.0.0.1:29980/mcp`, or `$SKETCH_RS_MCP_PORT`).
 //!
 //! The tool list is answered locally, so the agent sees every tool even before the app is
 //! started; calls are forwarded to the app and report a clear error while it isn't running.
@@ -20,7 +20,7 @@ use sketch_rs::mcp::{self, server};
 use tokio::sync::Mutex;
 
 const USAGE: &str = "\
-sketch-rs-mcp: stdio MCP bridge to the running Sketch app
+sketch-rs-mcp: stdio MCP bridge to the running Sharpener app
 
 USAGE:
   sketch-rs-mcp           serve MCP on stdin/stdout (what agent harnesses run)
@@ -163,7 +163,7 @@ impl ServerHandler for Bridge {
                 r
             }
             Err(e) => CallToolResult::error(vec![ContentBlock::text(format!(
-                "{e}\nThe Sketch app is not running or its MCP server is off. Ask the user to \
+                "{e}\nThe Sharpener app is not running or its MCP server is off. Ask the user to \
                  start Sketch (it serves MCP while open), then try again."
             ))]),
         };

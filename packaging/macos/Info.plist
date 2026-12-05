@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Sharpener</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.heyfabrika.sketch</string>
+	<string>com.github.ciobiano.sharpener</string>
 	<key>CFBundleExecutable</key>
 	<string>sketch-rs</string>
 	<key>CFBundleIconFile</key>
@@ -27,19 +27,6 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.graphics-design</string>
 	<key>NSHighResolutionCapable</key>
-	<true/>
-	<!-- Sparkle, embedded by scripts/release-macos.sh, checks this feed once a day and installs
-	     only updates signed with the private half of this key, which `generate_keys --account sketch`
-	     keeps in the release Mac's login keychain. Every release must be signed with the same key. -->
-	<key>SUFeedURL</key>
-	<string>https://github.com/ciobiano/sketch/releases/latest/download/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>a3w3vZQ7uSL96OWKKcjmaMXHf0HGNdoKfNb4apXA23s=</string>
-	<key>SURequireSignedFeed</key>
-	<true/>
-	<key>SUVerifyUpdateBeforeExtraction</key>
-	<true/>
-	<key>SUEnableAutomaticChecks</key>
 	<true/>
 </dict>
 </plist>

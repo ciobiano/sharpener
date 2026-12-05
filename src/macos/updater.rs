@@ -1,7 +1,7 @@
 //! Updating the installed app with Sparkle. Ported from terminal-rs
 //! (`crates/macos/src/updater.rs`), another project by the same author.
 //!
-//! `scripts/release-macos.sh` embeds Sparkle.framework, and `packaging/macos/Info.plist` names
+//! `scripts/release-macos.sh` embeds Sparkle.framework for update-enabled builds and sets
 //! the update feed and the key every update must be signed with. Sparkle is loaded at run time
 //! rather than linked, so `cargo build` and `cargo run` builds run without it, and
 //! [`check_for_updates`] opens the latest release instead.
@@ -13,7 +13,7 @@ use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString, NSURL};
 use std::cell::OnceCell;
 
-const LATEST_RELEASE: &str = "https://github.com/ciobiano/sketch/releases/latest";
+const LATEST_RELEASE: &str = "https://github.com/ciobiano/sharpener/releases/latest";
 
 thread_local! {
     /// The `SPUStandardUpdaterController`, kept for the life of the app; `None` without Sparkle.

@@ -1,7 +1,6 @@
 <!-- Layout and styles from the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/routes/+page.svelte). -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import DownloadCount from '#lib/DownloadCount.svelte';
 	import Logo from '#lib/Logo.svelte';
 	import AgentCard from '#lib/cards/AgentCard.svelte';
 	import AutoLayoutCard from '#lib/cards/AutoLayoutCard.svelte';
@@ -25,6 +24,7 @@
 		REPO_URL,
 		SITE_URL,
 		TITLE,
+		UPSTREAM_URL,
 		VERSION
 	} from '#lib/site.js';
 
@@ -107,11 +107,11 @@
 <svelte:head>
 	<title>{TITLE}</title>
 	<meta name="description" content={DESCRIPTION} />
-	<link rel="canonical" href={url} />
+	{#if SITE_URL}<link rel="canonical" href={url} />{/if}
 	<meta property="og:type" content="website" />
 	<meta property="og:site_name" content={NAME} />
 	<meta property="og:locale" content="en_US" />
-	<meta property="og:url" content={url} />
+	{#if SITE_URL}<meta property="og:url" content={url} />{/if}
 	<meta property="og:title" content={TITLE} />
 	<meta property="og:description" content={DESCRIPTION} />
 	<meta property="og:image" content={OG_IMAGE} />
@@ -187,14 +187,13 @@
 <main id="top">
 	<header class="hero">
 		<div class="logo"><Logo size={112} /></div>
-		<h1>Sketch it, then design it.</h1>
+		<h1>From rough idea to clickable prototype.</h1>
 		<p class="lede">
-			A fast, native canvas for the Mac, written in Rust. Sketch the flow by hand, then design the real
-			screen right next to it.
+			{DESCRIPTION}
 		</p>
 		<div class="cta">
 			{@render download()}
-			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later<DownloadCount repo={REPO_URL} /></p>
+			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later</p>
 		</div>
 	</header>
 
@@ -252,7 +251,7 @@
 		<Logo size={20} />
 		<span>{NAME}</span>
 	</div>
-	<p>Made by Micky. Your projects stay on your Mac.</p>
+	<p>Maintained by <a href="https://github.com/ciobiano">Ralph Obiano</a>. Forked from <a href={UPSTREAM_URL}>Michael Shimeles’s Sketch</a>.</p>
 	<a class="link" href={REPO_URL}>
 		{@render github()}
 		GitHub

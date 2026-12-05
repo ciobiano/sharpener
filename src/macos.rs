@@ -268,6 +268,7 @@ pub fn install_menu() -> NativeMenu {
                 Some("About Sharpener"),
                 Some(muda::AboutMetadata {
                     name: Some(crate::APP_NAME.into()),
+                    version: Some(env!("CARGO_PKG_VERSION").into()),
                     credits: Some(
                         "Forked from Sketch, originally created by Michael Shimeles.".into(),
                     ),
