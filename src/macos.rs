@@ -265,7 +265,7 @@ pub fn install_menu() -> NativeMenu {
         true,
         &[
             &PredefinedMenuItem::about(
-                Some("About Lastpage"),
+                Some("About Sharpener"),
                 Some(muda::AboutMetadata {
                     name: Some(crate::APP_NAME.into()),
                     credits: Some(

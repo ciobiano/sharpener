@@ -1,4 +1,4 @@
-//! Lastpage: a native infinite canvas for planning, working and sketching.
+//! Sharpener: a native infinite canvas for planning, working and sketching.
 
 pub mod app;
 pub mod assets;
@@ -34,4 +34,4 @@ pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
 }
 
 /// The name shown in the desktop app.
-pub const APP_NAME: &str = "Lastpage";
+pub const APP_NAME: &str = "Sharpener";

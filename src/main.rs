@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-Lastpage: infinite canvas for planning, working and sketching
+Sharpener: infinite canvas for planning, working and sketching
 
 USAGE:
   sketch-rs                                 open the projects home screen
