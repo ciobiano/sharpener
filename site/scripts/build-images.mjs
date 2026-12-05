@@ -21,7 +21,8 @@ const chrome =
 await mkdir(build, { recursive: true });
 
 const capture = path.join(shots, 'og.png');
-if (!existsSync(capture)) throw new Error(`missing ${capture}; run npm run shots first`);
+const iconsOnly = process.argv.includes('--icons-only');
+if (!iconsOnly && !existsSync(capture)) throw new Error(`missing ${capture}; run npm run shots first`);
 
 const iconSvg = await readFile(at('scripts', 'brand', 'icon.svg'));
 const smallSvg = await readFile(at('scripts', 'brand', 'icon-small.svg'));
@@ -60,6 +61,11 @@ sizes.forEach((s, i) => {
 	offset += pngs[i].length;
 });
 await writeFile(path.join(out, 'favicon.ico'), Buffer.concat([header, ...pngs]));
+
+if (iconsOnly) {
+	console.log('icons written to static/');
+	process.exit(0);
+}
 
 // Open Graph card, laid out in HTML and rendered by headless Chrome at 2x.
 const og2x = path.join(build, 'og@2x.png');
