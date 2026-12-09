@@ -114,8 +114,7 @@ impl WorkspaceUi {
     }
 }
 
-/// The strip above everything: the traffic lights, the pinned Dashboard tab and the open
-/// project's tab. Closing the project tab returns to the Dashboard.
+/// The window controls, Dashboard, and project tabs share one row.
 pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
     let p = theme::pal(ui);
     egui::Panel::top("window-bar")
@@ -123,7 +122,7 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
         .frame(Frame::NONE.fill(p.window))
         .show(ui, |ui| {
             let r = ui.max_rect();
-            let leading = if st.native_chrome && !st.native_tabs {
+            let leading = if st.native_chrome {
                 theme::TRAFFIC_LIGHTS_W
             } else {
                 8.0
@@ -137,7 +136,12 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let dashboard_tab = dashboard_tab(ui, home);
                     if dashboard_tab.clicked() && !home {
-                        ed.run(Action::Home);
+                        let existing = st.project_tabs.iter().find(|(_, _, home)| *home);
+                        ed.requests.push(
+                            existing.map_or(AppRequest::NewTab, |(id, _, _)| {
+                                AppRequest::SelectTab(*id)
+                            }),
+                        );
                     }
                     dashboard_tab.context_menu(|ui| {
                         if ui.button("New Window").clicked() {
@@ -145,16 +149,45 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                             ui.close();
                         }
                     });
-                    if !home && !st.native_tabs && project_tab(ui, project_label(ed, st)) {
+                    let tabs = &st.project_tabs;
+                    if tabs.is_empty()
+                        && !home
+                        && project_tab(ui, project_label(ed, st), TAB_W, true).1
+                    {
                         ed.run(Action::Home);
                     }
-                    #[cfg(target_os = "macos")]
-                    if !home || st.native_tabs {
-                        let add_project = theme::icon_button(ui, Icon::Plus, TAB_H, false);
-                        add_project.widget_info(|| {
+                    if !home || tabs.len() > 1 {
+                        let available = (ui.available_width() - TAB_H - 4.0).max(0.0);
+                        let width = (available / tabs.len().max(1) as f32 - 2.0).clamp(84.0, TAB_W);
+                        if !tabs.is_empty() {
+                            egui::ScrollArea::horizontal()
+                                .id_salt("project-tabs")
+                                .max_width(available)
+                                .scroll_bar_visibility(
+                                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                                )
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        for (id, label, _) in tabs {
+                                            ui.push_id(*id, |ui| {
+                                                let active = *id == st.active_project_tab;
+                                                let (selected, closed) =
+                                                    project_tab(ui, label, width, active);
+                                                if closed {
+                                                    ed.requests.push(AppRequest::CloseTab(*id));
+                                                } else if selected && !active {
+                                                    ed.requests.push(AppRequest::SelectTab(*id));
+                                                }
+                                            });
+                                        }
+                                    });
+                                });
+                        }
+                        let plus = theme::icon_button(ui, Icon::Plus, TAB_H, false);
+                        plus.widget_info(|| {
                             WidgetInfo::labeled(WidgetType::Button, true, "Open another project")
                         });
-                        if add_project.on_hover_text("Open another project").clicked() {
+                        if plus.on_hover_text("Open another project").clicked() {
                             ed.requests.push(AppRequest::NewTab);
                         }
                     }
@@ -180,12 +213,13 @@ fn dashboard_tab(ui: &mut Ui, selected: bool) -> Response {
     resp.on_hover_text("Dashboard")
 }
 
-/// The open project's tab. Returns whether its close button was clicked.
-fn project_tab(ui: &mut Ui, name: &str) -> bool {
+/// Returns whether the tab body or its close button was clicked.
+fn project_tab(ui: &mut Ui, name: &str, width: f32, active: bool) -> (bool, bool) {
     let p = theme::pal(ui);
-    let width = TAB_W.min(ui.available_width());
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, TAB_H), Sense::hover());
-    tab_frame(ui, rect, true, false);
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(width.min(ui.available_width()), TAB_H), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, name));
+    tab_frame(ui, rect, active, resp.hovered());
     let close = Rect::from_center_size(
         pos2(rect.right() - 4.0 - 9.0, rect.center().y),
         egui::Vec2::splat(18.0),
@@ -194,7 +228,7 @@ fn project_tab(ui: &mut Ui, name: &str) -> bool {
         ui,
         name,
         egui::FontId::proportional(theme::CONTROL_LABEL),
-        p.text,
+        if active { p.text } else { p.secondary },
         close.left() - rect.left() - 14.0,
     );
     ui.painter().galley(
@@ -215,8 +249,10 @@ fn project_tab(ui: &mut Ui, name: &str) -> bool {
         Icon::Close,
         if x.hovered() { p.text } else { p.icon_muted },
     );
-    resp.on_hover_text(name);
-    x.on_hover_text("Close tab").clicked()
+    (
+        resp.on_hover_text(name).clicked(),
+        x.on_hover_text("Close tab").clicked(),
+    )
 }
 
 fn tab_frame(ui: &Ui, rect: Rect, selected: bool, hovered: bool) {
@@ -227,7 +263,14 @@ fn tab_frame(ui: &Ui, rect: Rect, selected: bool, hovered: bool) {
         ui.painter().rect_stroke(
             rect,
             theme::TRACK_RADIUS,
-            Stroke::new(1.0, p.control_border),
+            Stroke::new(
+                1.0,
+                if ui.visuals().dark_mode {
+                    p.control_border
+                } else {
+                    p.separator
+                },
+            ),
             StrokeKind::Inside,
         );
     } else if hovered && !touch_active(ui) {

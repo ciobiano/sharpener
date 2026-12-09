@@ -37,6 +37,8 @@ struct Gfx {
 
 pub struct App {
     gfx: Option<Gfx>,
+    tab_rendering: Option<(Painter, egui_winit::State)>,
+    tab_id: u64,
     pub ed: Editor,
     session: Session,
     st: UiState,
@@ -79,8 +81,9 @@ pub enum Start {
 
 enum WindowRequest {
     Open(Start),
-    #[cfg(target_os = "macos")]
     NewTab,
+    SelectTab(u64),
+    CloseTab(u64),
 }
 
 impl App {
@@ -92,6 +95,8 @@ impl App {
         let library = crate::library::Library::load(&crate::library::Library::path_in(&store.root));
         let mut app = App {
             gfx: None,
+            tab_rendering: None,
+            tab_id: 0,
             ed: Editor::default(),
             session: Session::new(store),
             st: UiState {
@@ -847,8 +852,11 @@ impl App {
                 AppRequest::NewWindow => {
                     self.window_requests.push(WindowRequest::Open(Start::Home))
                 }
-                #[cfg(target_os = "macos")]
                 AppRequest::NewTab => self.window_requests.push(WindowRequest::NewTab),
+                AppRequest::SelectTab(id) => {
+                    self.window_requests.push(WindowRequest::SelectTab(id))
+                }
+                AppRequest::CloseTab(id) => self.window_requests.push(WindowRequest::CloseTab(id)),
                 AppRequest::Open => {
                     if self.session.project.is_some() {
                         if let Some(p) = rfd::FileDialog::new()
@@ -948,7 +956,6 @@ impl App {
             };
             self.st.translucent_sidebar = g.vibrancy && dark;
             g.painter.transparent = self.st.translucent_sidebar;
-            self.st.native_tabs = crate::macos::has_native_tabs(&g.window);
         }
         let mut l = frame::layout(&self.ctx, input, &mut self.ed, &mut self.st);
         self.canvas = l.canvas;
@@ -1020,17 +1027,6 @@ impl App {
         };
         if title != self.title {
             g.window.set_title(&title);
-            #[cfg(target_os = "macos")]
-            crate::macos::set_project_tab_title(
-                &g.window,
-                if self.st.home.is_some() {
-                    "Dashboard"
-                } else if self.session.project.is_some() {
-                    &self.st.project_name
-                } else {
-                    &self.ed.doc.name
-                },
-            );
             self.title = title;
         }
         let pending = !self.ed.requests.is_empty()
@@ -1182,6 +1178,16 @@ fn map_key(k: &WKey) -> Option<Key> {
 }
 
 impl App {
+    fn tab_label(&self) -> &str {
+        if self.st.home.is_some() {
+            "Dashboard"
+        } else if self.session.project.is_some() {
+            &self.st.project_name
+        } else {
+            &self.ed.doc.name
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;
@@ -1776,6 +1782,8 @@ struct Windows {
     store: Store,
     initial: Option<Start>,
     windows: HashMap<WindowId, App>,
+    parked: HashMap<WindowId, Vec<App>>,
+    next_tab_id: u64,
     active: Option<WindowId>,
     #[cfg(target_os = "macos")]
     menu: Option<crate::macos::NativeMenu>,
@@ -1786,52 +1794,160 @@ struct Windows {
 }
 
 impl Windows {
-    fn project_window(&self, path: &Path) -> Option<WindowId> {
+    fn projects(&self) -> impl Iterator<Item = (WindowId, &App)> {
+        self.windows.iter().map(|(id, app)| (*id, app)).chain(
+            self.parked
+                .iter()
+                .flat_map(|(id, tabs)| tabs.iter().map(|app| (*id, app))),
+        )
+    }
+
+    fn project_window(&self, path: &Path) -> Option<(WindowId, u64)> {
         let path = project_path(path);
-        self.windows.iter().find_map(|(id, app)| {
+        self.projects().find_map(|(id, app)| {
             let project = app.session.project.as_ref()?;
-            (project_path(&project.dir) == path).then_some(*id)
+            (project_path(&project.dir) == path).then_some((id, app.tab_id))
         })
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop, start: Start) -> WindowId {
+    fn new_tab(&mut self, start: Start) -> App {
+        let mut app = App::new(start, self.store.clone());
+        app.tab_id = self.next_tab_id;
+        self.next_tab_id += 1;
+        app.mentions = self.mcp.as_ref().map(|(_, server)| server.mentions.clone());
+        app
+    }
+
+    fn open(&mut self, event_loop: &ActiveEventLoop, start: Start) {
         if let Start::Project(dir) = &start
-            && let Some(id) = self.project_window(dir)
+            && let Some((id, tab_id)) = self.project_window(dir)
         {
+            self.select_tab(id, tab_id);
             if let Some(gfx) = &self.windows[&id].gfx {
                 gfx.window.focus_window();
             }
             self.active = Some(id);
-            return id;
+            return;
         }
 
-        let mut app = App::new(start, self.store.clone());
-        app.mentions = self.mcp.as_ref().map(|(_, server)| server.mentions.clone());
+        let mut app = self.new_tab(start);
         app.resumed(event_loop);
         let id = app.gfx.as_ref().unwrap().window.id();
         self.windows.insert(id, app);
         self.active = Some(id);
-        id
     }
 
-    #[cfg(target_os = "macos")]
-    fn open_tab(&mut self, event_loop: &ActiveEventLoop, source: WindowId) {
-        let id = self.open(event_loop, Start::Home);
-        let parent = &self.windows[&source].gfx.as_ref().unwrap().window;
-        let tab = &self.windows[&id].gfx.as_ref().unwrap().window;
-        crate::macos::add_project_tab(parent, tab);
+    fn select_tab(&mut self, id: WindowId, tab_id: u64) {
+        let Some(tabs) = self.parked.get_mut(&id) else {
+            return;
+        };
+        let Some(index) = tabs.iter().position(|app| app.tab_id == tab_id) else {
+            return;
+        };
+        let mut tab = tabs.remove(index);
+        let current = self.windows.get_mut(&id).unwrap();
+        let mut gfx = current.gfx.take().unwrap();
+        let (painter, egui) = tab.tab_rendering.take().unwrap_or_else(|| {
+            (
+                Painter::new(&gfx.device, gfx.config.format),
+                egui_winit::State::new(
+                    tab.ctx.clone(),
+                    egui::ViewportId::ROOT,
+                    &gfx.window,
+                    Some(gfx.window.scale_factor() as f32),
+                    gfx.window.theme(),
+                    Some(gfx.device.limits().max_texture_dimension_2d as usize),
+                ),
+            )
+        });
+        current.tab_rendering = Some((
+            std::mem::replace(&mut gfx.painter, painter),
+            std::mem::replace(&mut gfx.egui, egui),
+        ));
+        current.next_repaint = None;
+        current.captured = false;
+        tab.st.native_chrome = current.st.native_chrome;
+        tab.st.reduced_motion = current.st.reduced_motion;
+        #[cfg(target_os = "macos")]
+        {
+            gfx.painter.transparent = gfx.vibrancy && tab.ctx.theme() == egui::Theme::Dark;
+        }
+        tab.title.clear();
+        gfx.window.request_redraw();
+        tab.gfx = Some(gfx);
+        tabs.push(std::mem::replace(current, tab));
     }
 
-    fn prepare(&mut self, id: WindowId) -> Option<&mut App> {
+    fn open_tab(&mut self, id: WindowId) {
+        let tab = self.new_tab(Start::Home);
+        let tab_id = tab.tab_id;
+        self.parked.entry(id).or_default().push(tab);
+        self.select_tab(id, tab_id);
+    }
+
+    fn close_tab(&mut self, id: WindowId, tab_id: u64) {
+        let current = self.windows.get_mut(&id).unwrap();
+        if current.tab_id == tab_id {
+            let neighbor = self.parked.get(&id).and_then(|tabs| {
+                tabs.iter()
+                    .filter(|app| app.tab_id < tab_id)
+                    .map(|app| app.tab_id)
+                    .max()
+                    .or_else(|| tabs.iter().map(|app| app.tab_id).min())
+            });
+            if let Some(neighbor) = neighbor {
+                if !current.can_close() {
+                    return;
+                }
+                self.select_tab(id, neighbor);
+                self.parked
+                    .get_mut(&id)
+                    .unwrap()
+                    .retain(|app| app.tab_id != tab_id);
+            } else {
+                current.go_home();
+                current.gfx.as_ref().unwrap().window.request_redraw();
+            }
+        } else if let Some(tabs) = self.parked.get_mut(&id)
+            && let Some(index) = tabs.iter().position(|app| app.tab_id == tab_id)
+            && tabs[index].can_close()
+        {
+            tabs.remove(index);
+            current.gfx.as_ref().unwrap().window.request_redraw();
+        }
+    }
+
+    fn prepare(&mut self, id: WindowId, tab_id: u64) -> Option<&mut App> {
         let peers = self
-            .windows
-            .iter()
-            .filter(|(other, _)| **other != id)
+            .projects()
+            .filter(|(_, app)| app.tab_id != tab_id)
             .filter_map(|(_, app)| app.session.project.as_ref())
             .map(|project| project.dir.clone())
             .collect();
-        let app = self.windows.get_mut(&id)?;
+        let mut labels: Vec<_> = self
+            .projects()
+            .filter(|(window, _)| *window == id)
+            .map(|(_, app)| {
+                (
+                    app.tab_id,
+                    app.tab_label().to_owned(),
+                    app.st.home.is_some(),
+                )
+            })
+            .collect();
+        labels.sort_unstable_by_key(|(id, _, _)| *id);
+        let current = self.windows.get_mut(&id)?;
+        let app = if current.tab_id == tab_id {
+            current
+        } else {
+            self.parked
+                .get_mut(&id)?
+                .iter_mut()
+                .find(|app| app.tab_id == tab_id)?
+        };
         app.other_projects = peers;
+        app.st.project_tabs = labels;
+        app.st.active_project_tab = tab_id;
         Some(app)
     }
 
@@ -1846,8 +1962,8 @@ impl Windows {
                 .filter(|key| !key.is_empty())
                 .and_then(|key| crate::mcp::exec::find_project(&self.store, key).ok())
                 .and_then(|path| self.project_window(&path))
-                .or(self.active);
-            if let Some(app) = target.and_then(|id| self.prepare(id)) {
+                .or_else(|| self.active.map(|id| (id, self.windows[&id].tab_id)));
+            if let Some(app) = target.and_then(|(id, tab_id)| self.prepare(id, tab_id)) {
                 app.run_mcp_call(call);
             } else {
                 let _ = call.reply.send(Err("No Sharpener window is open".into()));
@@ -1872,10 +1988,21 @@ impl ApplicationHandler<UserEvent> for Windows {
         if matches!(event, WindowEvent::Focused(true)) && self.windows.contains_key(&id) {
             self.active = Some(id);
         }
-        let Some(app) = self.prepare(id) else { return };
+        let Some(tab_id) = self.windows.get(&id).map(|app| app.tab_id) else {
+            return;
+        };
+        let Some(app) = self.prepare(id, tab_id) else {
+            return;
+        };
 
         if matches!(event, WindowEvent::CloseRequested) {
-            if app.can_close() {
+            if app.can_close()
+                && self
+                    .parked
+                    .get_mut(&id)
+                    .is_none_or(|tabs| tabs.iter_mut().all(App::can_close))
+            {
+                self.parked.remove(&id);
                 self.windows.remove(&id);
                 if self.windows.is_empty() {
                     event_loop.exit();
@@ -1888,12 +2015,16 @@ impl ApplicationHandler<UserEvent> for Windows {
 
         app.window_event(event);
         let requests = std::mem::take(&mut app.window_requests);
-        if std::mem::take(&mut app.preferences_saved) && self.windows.len() > 1 {
+        if std::mem::take(&mut app.preferences_saved) {
             let options = crate::options::Options::load(&self.store.root);
             let library =
                 crate::library::Library::load(&crate::library::Library::path_in(&self.store.root));
-            for (other_id, other) in &mut self.windows {
-                if *other_id != id {
+            for other in self
+                .windows
+                .values_mut()
+                .chain(self.parked.values_mut().flatten())
+            {
+                if other.tab_id != tab_id {
                     theme::set_preference(&other.ctx, options.theme);
                     other.st.options = options.clone();
                     other.st.library.library = library.clone();
@@ -1905,11 +2036,10 @@ impl ApplicationHandler<UserEvent> for Windows {
         }
         for request in requests {
             match request {
-                WindowRequest::Open(start) => {
-                    self.open(event_loop, start);
-                }
-                #[cfg(target_os = "macos")]
-                WindowRequest::NewTab => self.open_tab(event_loop, id),
+                WindowRequest::Open(start) => self.open(event_loop, start),
+                WindowRequest::NewTab => self.open_tab(id),
+                WindowRequest::SelectTab(tab) => self.select_tab(id, tab),
+                WindowRequest::CloseTab(tab) => self.close_tab(id, tab),
             }
         }
         #[cfg(target_os = "macos")]
@@ -1931,13 +2061,21 @@ impl ApplicationHandler<UserEvent> for Windows {
                 };
                 match cmd {
                     MenuCmd::Quit => {
-                        if self.windows.values_mut().all(App::can_close) {
+                        if self
+                            .windows
+                            .values_mut()
+                            .chain(self.parked.values_mut().flatten())
+                            .all(App::can_close)
+                        {
                             _event_loop.exit();
                         }
                     }
                     MenuCmd::CheckForUpdates => crate::macos::updater::check_for_updates(),
                     _ => {
-                        if let Some(app) = self.active.and_then(|id| self.prepare(id)) {
+                        if let Some(app) = self
+                            .active
+                            .and_then(|id| self.prepare(id, self.windows[&id].tab_id))
+                        {
                             app.menu_command(cmd);
                         }
                     }
@@ -1951,18 +2089,28 @@ impl ApplicationHandler<UserEvent> for Windows {
         if !self.windows.is_empty() {
             crate::macos::updater::start();
         }
-        let wake = self.windows.values_mut().filter_map(App::tick).min();
+        let wake = self
+            .windows
+            .values_mut()
+            .chain(self.parked.values_mut().flatten())
+            .filter_map(App::tick)
+            .min();
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // The Dock and updater can exit without sending window close events.
-        for app in self.windows.values_mut() {
+        for app in self
+            .windows
+            .values_mut()
+            .chain(self.parked.values_mut().flatten())
+        {
             if app.session.project.is_some() {
                 app.save_project(true);
             }
         }
         // Drop the windows and clipboard helpers while the Wayland display is still alive.
+        self.parked.clear();
         self.windows.clear();
     }
 }
@@ -1985,6 +2133,8 @@ pub fn run(start: Start) -> Result<(), String> {
         store,
         initial: Some(start),
         windows: HashMap::new(),
+        parked: HashMap::new(),
+        next_tab_id: 1,
         active: None,
         #[cfg(target_os = "macos")]
         menu: None,

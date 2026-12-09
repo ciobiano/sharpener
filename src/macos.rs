@@ -29,14 +29,6 @@ pub fn use_explicit_window_tabs() {
     }
 }
 
-pub fn add_project_tab(parent: &Window, tab: &Window) {
-    use objc2_app_kit::NSWindowOrderingMode;
-    if let (Some(parent), Some(tab)) = (ns_window(parent), ns_window(tab)) {
-        parent.addTabbedWindow_ordered(&tab, NSWindowOrderingMode::Above);
-        tab.makeKeyAndOrderFront(None);
-    }
-}
-
 pub fn set_window_appearance(window: &Window, choice: crate::options::ThemeChoice) {
     use crate::options::ThemeChoice;
     use objc2_app_kit::{
@@ -52,17 +44,6 @@ pub fn set_window_appearance(window: &Window, choice: crate::options::ThemeChoic
         }
     };
     win.setAppearance(appearance.as_deref());
-}
-
-pub fn has_native_tabs(window: &Window) -> bool {
-    ns_window(window).is_some_and(|win| win.tabbedWindows().is_some())
-}
-
-pub fn set_project_tab_title(window: &Window, title: &str) {
-    if let Some(win) = ns_window(window) {
-        let title = objc2_foundation::NSString::from_str(title);
-        win.tab().setTitle(Some(&title));
-    }
 }
 
 /// Put an NSVisualEffectView (Sidebar material, behind-window blending) behind the app, so
