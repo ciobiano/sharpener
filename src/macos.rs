@@ -37,6 +37,34 @@ pub fn add_project_tab(parent: &Window, tab: &Window) {
     }
 }
 
+pub fn set_window_appearance(window: &Window, choice: crate::options::ThemeChoice) {
+    use crate::options::ThemeChoice;
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    };
+    let Some(win) = ns_window(window) else { return };
+    // SAFETY: The appearance names are AppKit's immutable constants.
+    let appearance = unsafe {
+        match choice {
+            ThemeChoice::System => None,
+            ThemeChoice::Light => NSAppearance::appearanceNamed(NSAppearanceNameAqua),
+            ThemeChoice::Dark => NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua),
+        }
+    };
+    win.setAppearance(appearance.as_deref());
+}
+
+pub fn has_native_tabs(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.tabbedWindows().is_some())
+}
+
+pub fn set_project_tab_title(window: &Window, title: &str) {
+    if let Some(win) = ns_window(window) {
+        let title = objc2_foundation::NSString::from_str(title);
+        win.tab().setTitle(Some(&title));
+    }
+}
+
 /// Put an NSVisualEffectView (Sidebar material, behind-window blending) behind the app, so
 /// wherever wgpu leaves pixels transparent the desktop shows through, blurred, as in a native
 /// sidebar. It is a subview of winit's content view whose layer is pushed behind wgpu's Metal

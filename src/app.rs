@@ -29,6 +29,10 @@ struct Gfx {
     painter: Painter,
     egui: egui_winit::State,
     adapter_info: wgpu::AdapterInfo,
+    #[cfg(target_os = "macos")]
+    vibrancy: bool,
+    #[cfg(target_os = "macos")]
+    appearance: crate::options::ThemeChoice,
 }
 
 pub struct App {
@@ -927,6 +931,25 @@ impl App {
         }
         let Some(g) = self.gfx.as_mut() else { return };
         let input = g.egui.take_egui_input(&g.window);
+        #[cfg(target_os = "macos")]
+        {
+            use crate::options::ThemeChoice;
+            let choice = self.st.options.theme;
+            if g.appearance != choice {
+                crate::macos::set_window_appearance(&g.window, choice);
+                g.appearance = choice;
+            }
+            let dark = match choice {
+                ThemeChoice::System => {
+                    input.system_theme.or(self.ctx.system_theme()) != Some(egui::Theme::Light)
+                }
+                ThemeChoice::Light => false,
+                ThemeChoice::Dark => true,
+            };
+            self.st.translucent_sidebar = g.vibrancy && dark;
+            g.painter.transparent = self.st.translucent_sidebar;
+            self.st.native_tabs = crate::macos::has_native_tabs(&g.window);
+        }
         let mut l = frame::layout(&self.ctx, input, &mut self.ed, &mut self.st);
         self.canvas = l.canvas;
         let repaint_delay = l
@@ -997,6 +1020,17 @@ impl App {
         };
         if title != self.title {
             g.window.set_title(&title);
+            #[cfg(target_os = "macos")]
+            crate::macos::set_project_tab_title(
+                &g.window,
+                if self.st.home.is_some() {
+                    "Dashboard"
+                } else if self.session.project.is_some() {
+                    &self.st.project_name
+                } else {
+                    &self.ed.doc.name
+                },
+            );
             self.title = title;
         }
         let pending = !self.ed.requests.is_empty()
@@ -1180,8 +1214,12 @@ impl App {
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         window.set_ime_allowed(true);
         #[cfg(target_os = "macos")]
+        let vibrancy = translucent && crate::macos::apply_vibrancy(&window);
+        #[cfg(not(target_os = "macos"))]
+        let vibrancy = false;
+        #[cfg(target_os = "macos")]
         {
-            self.st.translucent_sidebar = translucent && crate::macos::apply_vibrancy(&window);
+            crate::macos::set_window_appearance(&window, self.st.options.theme);
             self.st.native_chrome = true;
             self.st.reduced_motion = objc2_app_kit::NSWorkspace::sharedWorkspace()
                 .accessibilityDisplayShouldReduceMotion();
@@ -1221,13 +1259,12 @@ impl App {
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: 2,
-            alpha_mode: pick_alpha_mode(&caps.alpha_modes, self.st.translucent_sidebar),
+            alpha_mode: pick_alpha_mode(&caps.alpha_modes, vibrancy),
             view_formats: vec![],
             color_space: Default::default(),
         };
         surface.configure(&device, &config);
-        let mut painter = Painter::new(&device, format);
-        painter.transparent = self.st.translucent_sidebar;
+        let painter = Painter::new(&device, format);
         let egui = egui_winit::State::new(
             self.ctx.clone(),
             egui::ViewportId::ROOT,
@@ -1247,6 +1284,10 @@ impl App {
             painter,
             egui,
             adapter_info,
+            #[cfg(target_os = "macos")]
+            vibrancy,
+            #[cfg(target_os = "macos")]
+            appearance: self.st.options.theme,
         });
     }
 

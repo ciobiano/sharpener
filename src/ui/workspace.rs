@@ -123,7 +123,7 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
         .frame(Frame::NONE.fill(p.window))
         .show(ui, |ui| {
             let r = ui.max_rect();
-            let leading = if st.native_chrome {
+            let leading = if st.native_chrome && !st.native_tabs {
                 theme::TRAFFIC_LIGHTS_W
             } else {
                 8.0
@@ -145,23 +145,17 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                             ui.close();
                         }
                     });
-                    if !home {
-                        if project_tab(ui, project_label(ed, st)) {
-                            ed.run(Action::Home);
-                        }
-                        #[cfg(target_os = "macos")]
-                        {
-                            let add_project = theme::icon_button(ui, Icon::Plus, TAB_H, false);
-                            add_project.widget_info(|| {
-                                WidgetInfo::labeled(
-                                    WidgetType::Button,
-                                    true,
-                                    "Open another project",
-                                )
-                            });
-                            if add_project.on_hover_text("Open another project").clicked() {
-                                ed.requests.push(AppRequest::NewTab);
-                            }
+                    if !home && !st.native_tabs && project_tab(ui, project_label(ed, st)) {
+                        ed.run(Action::Home);
+                    }
+                    #[cfg(target_os = "macos")]
+                    if !home || st.native_tabs {
+                        let add_project = theme::icon_button(ui, Icon::Plus, TAB_H, false);
+                        add_project.widget_info(|| {
+                            WidgetInfo::labeled(WidgetType::Button, true, "Open another project")
+                        });
+                        if add_project.on_hover_text("Open another project").clicked() {
+                            ed.requests.push(AppRequest::NewTab);
                         }
                     }
                 },

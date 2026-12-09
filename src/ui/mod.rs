@@ -32,6 +32,8 @@ pub struct UiState {
     /// The window has native chrome: a system menu bar (so no egui menu) and traffic lights
     /// inset into the toolbar / sidebar.
     pub native_chrome: bool,
+    /// AppKit draws its tab strip over the top of the content view.
+    pub native_tabs: bool,
     /// The sidebar sits over an NSVisualEffectView, so paint it transparent.
     pub translucent_sidebar: bool,
     /// When set, the projects home screen is shown instead of the editor.
@@ -125,6 +127,12 @@ pub(crate) fn finish_rename(ui: &Ui, response: &egui::Response, escape: bool) ->
 
 /// Lay out the chrome and return the remaining canvas rectangle (logical px).
 pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
+    if st.native_tabs {
+        egui::Panel::top("native-tabs")
+            .exact_size(theme::WINDOW_BAR_H)
+            .frame(egui::Frame::NONE.fill(theme::pal(ui).window))
+            .show(ui, |_| {});
+    }
     let playing = st.player.is_some();
     if !playing {
         workspace::window_bar(ui, ed, st);
