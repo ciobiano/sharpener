@@ -140,7 +140,7 @@
 		max-width: 1200px;
 		aspect-ratio: 16 / 10;
 		overflow: hidden;
-		border-radius: 12px;
+		border-radius: var(--radius-panel);
 		background: #1e1e1e;
 		box-shadow:
 			0 0 0 1px rgba(255, 255, 255, 0.09),
@@ -193,7 +193,7 @@
 		width: 30px;
 		height: 30px;
 		border: 0;
-		border-radius: 999px;
+		border-radius: var(--radius-control);
 		background: color-mix(in srgb, var(--fg) 7%, transparent);
 		color: var(--fg);
 		cursor: pointer;

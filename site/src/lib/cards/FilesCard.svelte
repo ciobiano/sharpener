@@ -141,7 +141,7 @@
 		align-items: center;
 		height: 24px;
 		padding: 0 10px;
-		border-radius: 5px;
+		border-radius: var(--radius-control);
 	}
 
 	.row.odd {

@@ -271,7 +271,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 8px 8px 8px 16px;
-		border-radius: 999px;
+		border-radius: var(--radius-panel);
 	}
 
 	.brand {
@@ -317,7 +317,7 @@
 		margin-inline: -6px;
 		padding: 0;
 		border: 0;
-		border-radius: 999px;
+		border-radius: var(--radius-control);
 		background: none;
 		color: var(--muted);
 		cursor: pointer;
@@ -361,7 +361,7 @@
 
 	.pill {
 		padding: 7px 14px;
-		border-radius: 999px;
+		border-radius: var(--radius-control);
 		background: var(--raised);
 		box-shadow: var(--raised-edge);
 		font: 500 14px var(--sans);
@@ -438,7 +438,7 @@
 		align-self: center;
 		gap: 9px;
 		padding: 13px 22px 13px 20px;
-		border-radius: 999px;
+		border-radius: var(--radius-card);
 		background: var(--solid);
 		box-shadow: 0 10px 30px rgba(255, 255, 255, 0.07);
 		color: var(--on-solid);
@@ -500,7 +500,7 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border-radius: 16px;
+		border-radius: var(--radius-panel);
 		background: var(--card);
 		box-shadow: var(--card-edge);
 	}
@@ -581,7 +581,7 @@
 		min-width: 24px;
 		height: 24px;
 		padding: 0 6px;
-		border-radius: 6px;
+		border-radius: var(--radius-control);
 		background: linear-gradient(#2c2c2f, #222225);
 		box-shadow:
 			inset 0 1px 0 rgba(255, 255, 255, 0.1),

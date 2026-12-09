@@ -25,7 +25,7 @@
 		width: 474px;
 		height: 288px;
 		overflow: hidden;
-		border-radius: 10px 10px 0 0;
+		border-radius: var(--radius-card) var(--radius-card) 0 0;
 		background:
 			radial-gradient(circle, var(--dots) 0.75px, transparent 1px) 0 0 / 14px 14px,
 			var(--canvas);
@@ -43,7 +43,7 @@
 		flex-direction: column;
 		gap: 7px;
 		padding: 10px 12px;
-		border-radius: 10px;
+		border-radius: var(--radius-card);
 		background: var(--inspector);
 		box-shadow:
 			inset 0 0 0 1px var(--control-edge),
@@ -68,7 +68,7 @@
 		gap: 7px;
 		height: 20px;
 		padding: 0 7px;
-		border-radius: 6px;
+		border-radius: var(--radius-track);
 		background: var(--control);
 	}
 
