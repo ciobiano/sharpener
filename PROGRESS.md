@@ -2,9 +2,12 @@
 
 Last updated: 2026-10-17.
 
+Sharpener used to be called Sketch, and before that paper-rs. Older entries use the name the
+app had at the time.
+
 ## Phase 3: local-first design and whiteboard tool
 
-Goal: grow Sketch into a Paper / Figma / Excalidraw-class tool. Figma and Paper are studied
+Goal: grow Sharpener into a Paper / Figma / Excalidraw-class tool. Figma and Paper are studied
 clean-room (behavior only, `analysis/FIGMA_NOTES.md`, `analysis/PAPER_ARCHITECTURE.md`).
 Excalidraw is MIT and studied from source (`analysis/EXCALIDRAW_NOTES.md`); ported algorithms
 are credited in `THIRD_PARTY.md`.
@@ -148,7 +151,7 @@ are credited in `THIRD_PARTY.md`.
 * Number keys 1–0 select tools like Excalidraw (1 select … 0 eraser).
 * Deferred depth: Excalidraw's dynamic-AABB "side hack" in elbow routing, arrow labels and
   text bound inside shapes, multi-point arrows by clicking, freedraw with perfect-freehand
-  (Sketch keeps its own ink), rough rendering of text/ink, collaboration.
+  (Sharpener keeps its own ink), rough rendering of text/ink, collaboration.
 
 ### P3 notes
 

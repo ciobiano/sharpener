@@ -1,9 +1,11 @@
-# Sketch
+<img src="site/scripts/brand/icon.svg" width="96" height="96" alt="Sharpener icon">
+
+# Sharpener
 
 A native Rust infinite canvas for planning, working and sketching. It is modeled on the
 behavior of [Paper](https://paper.design) and built clean-room on `wgpu` + `winit` + `egui`.
 
-![Sketch main window](docs/screenshots/app_demo.png)
+![Sharpener main window](docs/screenshots/app_demo.png)
 
 A local-first design and whiteboard tool. Projects are folders of pages; each page is an
 infinite canvas with frames, groups, components and instances, auto layout and constraints,
@@ -16,16 +18,17 @@ library. Everything autosaves, and exports to PNG, SVG and PDF; Excalidraw files
 
 > **Clean-room note.** `analysis/PAPER_ARCHITECTURE.md` documents how Paper Desktop 0.5.15 is
 > put together, from a licensed install. The Electron package turned out to be a thin shell
-> around the hosted web editor. Sketch re-implements *behavior* only. No Paper code,
+> around the hosted web editor. Sharpener re-implements *behavior* only. No Paper code,
 > shaders, icons, fonts or assets are used or committed. The UI and canvas text use
 > [Inter](https://rsms.me/inter/) 4.1 (SIL OFL 1.1), bundled in `assets/fonts/`.
 
 ## Reverse-engineered origin
 
-Sketch is an independent, clean-room-style reimplementation. It was reverse engineered from
+Sharpener is a fork of [michaelshimeles/sketch](https://github.com/michaelshimeles/sketch), an
+independent, clean-room-style reimplementation. Sketch was reverse engineered from
 [Paper](https://paper.design) by studying the behavior of the Paper desktop app with
-[REA](https://github.com/morluto/rea) and Claude Code. It is not affiliated with or endorsed by
-Paper. No original Paper code or assets are included in this repository.
+[REA](https://github.com/morluto/rea) and Claude Code. Neither project is affiliated with or
+endorsed by Paper. No original Paper code or assets are included in this repository.
 
 ## Workspace guides
 
@@ -34,7 +37,7 @@ Paper. No original Paper code or assets are included in this repository.
 
 ## Projects
 
-Sketch opens on a **home screen** of your projects (recents grid with thumbnails, New, Import,
+Sharpener opens on a **home screen** of your projects (recents grid with thumbnails, New, Import,
 and Rename / Duplicate / Move to Trash from each card's ⋯ menu or right-click; restore from
 Trash). Each project is a plain folder in `~/Documents/sketch-rs/<name>/` holding `project.json`
 (with the project's design tokens and comments), one JSON file per page in `pages/` and files
@@ -42,9 +45,12 @@ attached to comments in `attachments/`. Work is autosaved about a second after e
 crash-safe atomic writes; files are versioned and older versions migrate on load. Set
 `SKETCH_RS_HOME` to use another folder.
 
-Sketch used to be called paper-rs. On first launch it moves `~/Documents/paper-rs` to
-`~/Documents/sketch-rs`, and it still opens `.paper-rs` files and older libraries. The old
-`PAPER_RS_*` environment variables still work when the matching `SKETCH_RS_*` one isn't set.
+Sharpener used to be called Sketch, and before that paper-rs. The binary, the data folder, the
+`.sketch-rs` file extension and the `SKETCH_RS_*` environment variables keep the `sketch-rs`
+name, so existing projects and setups keep working. On first launch it moves
+`~/Documents/paper-rs` to `~/Documents/sketch-rs`, and it still opens `.paper-rs` files and older
+libraries. The old `PAPER_RS_*` environment variables still work when the matching
+`SKETCH_RS_*` one isn't set.
 
 A project has any number of **pages** (Pages list at the top of the left sidebar: + to add,
 double-click to rename, right-click to duplicate or delete, drag to reorder). Each page is its
@@ -56,6 +62,8 @@ between projects.
 You need Rust 1.95 or newer (`rust-version` in `Cargo.toml`; the latest stable is recommended). Install it with [rustup](https://rustup.rs).
 
 ```sh
+git clone https://github.com/ciobiano/sharpener.git
+cd sharpener
 cargo build --release
 ./target/release/sketch-rs                  # projects home screen
 ./target/release/sketch-rs --demo           # sample planning board (not saved)
@@ -67,7 +75,7 @@ cargo build --release
 
 The download is a universal app for Apple Silicon and Intel on macOS 11 or later, signed and
 notarized. It checks for new releases once a day through [Sparkle](https://sparkle-project.org)
-and offers to install them; Sketch › Check for Updates… checks at once. To build it yourself:
+and offers to install them; Sharpener › Check for Updates… checks at once. To build it yourself:
 
 ```sh
 xcode-select --install          # command line tools (linker)
@@ -77,8 +85,8 @@ cargo build --release && ./target/release/sketch-rs --demo
 
 It uses Metal through wgpu. Shortcuts use ⌘, and trackpad pinch zooms.
 
-`scripts/release-macos.sh` builds the universal `Sketch.app` with `sketch-rs-mcp` inside, signs
-it with a Developer ID certificate, notarizes it and packages `Sketch.dmg`, plus the zip and
+`scripts/release-macos.sh` builds the universal `Sharpener.app` with `sketch-rs-mcp` inside, signs
+it with a Developer ID certificate, notarizes it and packages `Sharpener.dmg`, plus the zip and
 signed `appcast.xml` that installed copies update from. The one-time credential setup is at the
 top of the script. Releases go to the repository named in `SUFeedURL`. About shows the version
 and, in brackets, the build (`CFBundleVersion` in `packaging/macos/Info.plist`), for example
@@ -101,7 +109,7 @@ It runs on X11 and Wayland through Vulkan, or GL as a fallback. Shortcuts use Ct
 dialogs use the XDG desktop portal.
 
 The desktop entry and the app icon live in `packaging/linux`. Install them into your home to get
-a launcher entry and the Sketch icon in the taskbar and the Alt+Tab switcher:
+a launcher entry and the Sharpener icon in the taskbar and the Alt+Tab switcher:
 
 ```sh
 scripts/install-linux-desktop.sh target/release/sketch-rs
@@ -147,7 +155,7 @@ sketch-rs --import board.excalidraw                                 # new projec
 ### Video export
 
 With one layer selected (usually a frame), the Style panel's Video section has a Record button.
-Pick 1x or 2x, a frame rate (24, 30 or 60 fps) and a length cap (15 s, 60 s or 5 min). Sketch
+Pick 1x or 2x, a frame rate (24, 30 or 60 fps) and a length cap (15 s, 60 s or 5 min). Sharpener
 captures the layer while you or an agent keep editing, and the capture rate drops (to 30, 20, 15,
 10, 5 fps, whichever are below your choice) rather than stalling the UI when the encoder falls
 behind. Recording ends at the cap, or when you press Stop.
@@ -167,7 +175,7 @@ macOS; elsewhere the section shows but is disabled.
 
 ![A sign-in screen written by an agent through write_html](docs/screenshots/milestone7_mcp.png)
 
-Sketch serves the [Model Context Protocol](https://modelcontextprotocol.io) while it runs, so
+Sharpener serves the [Model Context Protocol](https://modelcontextprotocol.io) while it runs, so
 agents such as Claude Code and Codex can read and design on the open canvas, the way Paper's
 own MCP server works (behaviour notes: `analysis/paper-mcp.md`). Every tool call runs through
 the editor like a user edit: one undo step per call, and the window repaints immediately.
@@ -177,9 +185,12 @@ the editor like a user edit: one undo step per call, and the window repaints imm
   `Host` headers are rejected. `SKETCH_RS_MCP_PORT=NNNN` changes the port; `SKETCH_RS_MCP=0`
   turns the server off.
 * **stdio**: `sketch-rs-mcp` (built next to `sketch-rs`, and in the Mac download at
-  `/Applications/Sketch.app/Contents/MacOS/sketch-rs-mcp`, or `sketch-rs-mcp.exe` on Windows) relays stdio to the running app. It
-  lists the tools even when the app is closed, and tells the agent to start Sketch if a
+  `/Applications/Sharpener.app/Contents/MacOS/sketch-rs-mcp`, or `sketch-rs-mcp.exe` on Windows) relays stdio to the running app. It
+  lists the tools even when the app is closed, and tells the agent to start the app if a
   call can't reach it.
+
+The bridge keeps the `sketch-rs-mcp` name, and the commands below register the server as
+`sketch`, the name existing agent setups already use.
 
 ### Claude Code
 
@@ -187,7 +198,7 @@ the editor like a user edit: one undo step per call, and the window repaints imm
 # HTTP (the app must be running)
 claude mcp add --transport http --scope user sketch http://127.0.0.1:29980/mcp
 # or stdio through the bridge
-claude mcp add --scope user sketch -- /path/to/paper-rs/target/release/sketch-rs-mcp
+claude mcp add --scope user sketch -- /path/to/sharpener/target/release/sketch-rs-mcp
 ```
 
 ### Codex
@@ -196,7 +207,7 @@ claude mcp add --scope user sketch -- /path/to/paper-rs/target/release/sketch-rs
 # HTTP
 codex mcp add sketch --url http://127.0.0.1:29980/mcp
 # or stdio
-codex mcp add sketch -- /path/to/paper-rs/target/release/sketch-rs-mcp
+codex mcp add sketch -- /path/to/sharpener/target/release/sketch-rs-mcp
 ```
 
 which writes this to `~/.codex/config.toml` (either form works):
@@ -204,16 +215,16 @@ which writes this to `~/.codex/config.toml` (either form works):
 ```toml
 [mcp_servers.sketch]
 url = "http://127.0.0.1:29980/mcp"
-# command = "/path/to/paper-rs/target/release/sketch-rs-mcp"
+# command = "/path/to/sharpener/target/release/sketch-rs-mcp"
 ```
 
-Then ask the agent something like *"In Sketch, create a 390×844 mobile artboard and design a
+Then ask the agent something like *"In Sharpener, create a 390×844 mobile artboard and design a
 sign-in screen"*, or *"draw a flowchart of our deploy process on a new page, hand-drawn
 style"*.
 
 ### Tools
 
-Names and arguments follow Paper's MCP server where Sketch has an equivalent, so prompts
+Names and arguments follow Paper's MCP server where Sharpener has an equivalent, so prompts
 written for Paper work here too.
 
 | Group | Tools |
@@ -224,7 +235,7 @@ written for Paper work here too.
 | Write | `create_artboard`, `write_html`, `update_styles`, `set_text_content`, `rename_nodes`, `duplicate_nodes`, `move_nodes`, `delete_nodes`, `finish_working_on_nodes` (saves) |
 | Design tokens | `get_tokens` (JSON, CSS `:root` or Tailwind v4 `@theme`), `create_tokens`, `set_tokens` |
 | Comments | `list_comment_threads`, `get_comment_thread`, `list_comment_thread_authors`, `set_comment_thread_status` |
-| Sketch extras | `create_shape` (rectangles, ellipses, diamonds, stars, stickies, text, lines, arrows bound to shapes), `select_nodes`, `undo`, `redo`, `reply_to_comment_thread`, `set_comment_reaction` |
+| Sharpener extras | `create_shape` (rectangles, ellipses, diamonds, stars, stickies, text, lines, arrows bound to shapes), `select_nodes`, `undo`, `redo`, `reply_to_comment_thread`, `set_comment_reaction` |
 
 `write_html` takes HTML with inline styles: flexbox (`display:flex`, direction, gap, padding,
 alignment, `flex-grow`, wrap) and block stacking map onto auto layout with CSS's stretch rules;
@@ -395,15 +406,15 @@ select, Shift-click to add, double-click to rename, and use 👁 / 🔒 to hide 
 | ⌘= / ⌘- / ⇧0 | Zoom in / out / 100% | ⇧1 / ⇧2 | Zoom to fit / selection |
 | PageUp / PageDown | Previous / next page | ⌘\\ | Show / hide sidebars |
 
-## Feature parity: Paper / Figma / Excalidraw vs Sketch
+## Feature parity: Paper / Figma / Excalidraw vs Sharpener
 
 Columns 2–4 say whether each product has the feature (✓) and where the behavior was learned:
 Paper from its desktop shell and public docs (`analysis/PAPER_ARCHITECTURE.md`), Figma from
 public docs (`analysis/FIGMA_NOTES.md`), Excalidraw from its MIT source
-(`analysis/EXCALIDRAW_NOTES.md`). The last column is Sketch: ✅ done, ⚠️ partial (see
+(`analysis/EXCALIDRAW_NOTES.md`). The last column is Sharpener: ✅ done, ⚠️ partial (see
 Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 
-| Feature | Paper | Figma | Excalidraw | Sketch |
+| Feature | Paper | Figma | Excalidraw | Sharpener |
 |---|---|---|---|---|
 | Local projects, recents grid, trash | (cloud dashboard) | ✓ (cloud) | (single file) | ✅ Folders in `~/Documents/sketch-rs`, thumbnails, rename/duplicate/trash/restore |
 | Autosave, crash-safe, versioned files | ✓ (cloud) | ✓ (cloud) | ✓ (browser storage) | ✅ 1 s autosave, atomic writes, migration chain (page v1→v3) |
@@ -437,7 +448,7 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 
 ## Known gaps
 
-* **Paper's document model is HTML/CSS.** Sketch uses geometric nodes with flexbox-like auto
+* **Paper's document model is HTML/CSS.** Sharpener uses geometric nodes with flexbox-like auto
   layout on frames; there are no variables, CSS export or code generation.
 * **Rendering approximations.** Frame clipping is a rectangle (scissor), so rounded frames
   don't clip their corners. Group opacity multiplies into children instead of compositing the

@@ -1,6 +1,6 @@
-# Sketch workspace update
+# Sharpener workspace update
 
-Sketch opens to Home, where you can find recent projects, drafts, folders, resources, and Trash. Project cards show a preview of the design. Open a project to return to the canvas, or use the Home button in the window bar to browse again.
+Sharpener opens to Home, where you can find recent projects, drafts, folders, resources, and Trash. Project cards show a preview of the design. Open a project to return to the canvas, or use the Home button in the window bar to browse again.
 
 ## Start here
 
@@ -9,7 +9,7 @@ Sketch opens to Home, where you can find recent projects, drafts, folders, resou
 3. Use **Agent → Comments** to pin feedback to the canvas. Comment attachments are stored with the project.
 4. Build and test a clickable flow with the [prototype walkthrough](prototypes.md).
 
-The theme button on Home switches between light and dark. Sketch saves the choice for the next launch. The Linux desktop installer adds a launcher and app icon. See [Build and run](../README.md#build-and-run) for installation on macOS, Linux, and Windows.
+The theme button on Home switches between light and dark. Sharpener saves the choice for the next launch. The Linux desktop installer adds a launcher and app icon. See [Build and run](../README.md#build-and-run) for installation on macOS, Linux, and Windows.
 
 ## What's included
 
@@ -22,7 +22,7 @@ The theme button on Home switches between light and dark. Sketch saves the choic
 | Agent imports | Import inline SVG with its original `viewBox` and place absolute elements pinned to the right or bottom after their container size is known. |
 | Platform support | Install a Linux launcher and icon, or build with the Windows instructions. The Windows renderer uses Vulkan or DirectX 12 by default. |
 
-Projects, folders, and resources are local to Sketch. The workspace does not provide team accounts or project sync.
+Projects, folders, and resources are local to Sharpener. The workspace does not provide team accounts or project sync.
 
 ## Developer notes
 
@@ -40,4 +40,4 @@ cargo test
 git diff --check
 ```
 
-The tests cover prototype state changes and navigation, project persistence, theme rendering, HTML and SVG import, and font selection. For a desktop smoke test, launch Sketch, switch themes on Home, then build and play the two-frame example in the prototype guide.
+The tests cover prototype state changes and navigation, project persistence, theme rendering, HTML and SVG import, and font selection. For a desktop smoke test, launch Sharpener, switch themes on Home, then build and play the two-frame example in the prototype guide.
