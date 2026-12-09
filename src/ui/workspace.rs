@@ -135,9 +135,16 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if home_tab(ui, home).clicked() && !home {
+                    let home_tab = home_tab(ui, home);
+                    if home_tab.clicked() && !home {
                         ed.run(Action::Home);
                     }
+                    home_tab.context_menu(|ui| {
+                        if ui.button("New Window").clicked() {
+                            ed.run(Action::NewWindow);
+                            ui.close();
+                        }
+                    });
                     if !home && project_tab(ui, project_label(ed, st)) {
                         ed.run(Action::Home);
                     }

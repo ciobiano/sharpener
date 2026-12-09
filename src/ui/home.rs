@@ -12,6 +12,7 @@ pub enum HomeAction {
     New,
     Import,
     Open(PathBuf),
+    OpenInNewWindow(PathBuf),
     Rename(PathBuf, String),
     Duplicate(PathBuf),
     Trash(PathBuf),
@@ -596,6 +597,10 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
 fn card_menu(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
     if ui.button("Open").clicked() {
         hv.actions.push(HomeAction::Open(e.dir.clone()));
+        ui.close();
+    }
+    if ui.button("Open in New Window").clicked() {
+        hv.actions.push(HomeAction::OpenInNewWindow(e.dir.clone()));
         ui.close();
     }
     let pin_label = if hv.pins.contains(&e.manifest.id) {

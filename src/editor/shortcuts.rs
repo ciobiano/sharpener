@@ -31,6 +31,7 @@ pub enum Action {
     Nudge(f64, f64),
     WrapInFrame,
     New,
+    NewWindow,
     Open,
     Save,
     SaveAs,
@@ -238,6 +239,7 @@ fn bindings() -> Vec<(Key, Chord, Action, &'static str)> {
         (Up, SHIFT, A::Nudge(0.0, -10.0), "Nudge up 10"),
         (Down, SHIFT, A::Nudge(0.0, 10.0), "Nudge down 10"),
         (Char('n'), CMD, A::New, "New project"),
+        (Char('n'), CMD_SHIFT, A::NewWindow, "New window"),
         (Char('o'), CMD, A::Open, "Import file…"),
         (Char('s'), CMD, A::Save, "Save now"),
         (Char('s'), CMD_SHIFT, A::SaveAs, "Duplicate project"),
@@ -399,6 +401,7 @@ pub fn category(a: Action) -> &'static str {
     match a {
         A::Tool(_) => "Tools",
         A::New
+        | A::NewWindow
         | A::Open
         | A::Save
         | A::SaveAs
@@ -499,6 +502,7 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
             "File",
             vec![
                 I("New Project", A::New),
+                I("New Window", A::NewWindow),
                 I("Import…", A::Open),
                 I("Place Image…", A::PlaceImage),
                 S,

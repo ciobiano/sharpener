@@ -11,6 +11,12 @@ Sharpener opens to Home, where you can find recent projects, drafts, folders, re
 
 The theme button on Home switches between light and dark. Sharpener saves the choice for the next launch. The Linux desktop installer adds a launcher and app icon. See [Build and run](../README.md#build-and-run) for installation on macOS, Linux, and Windows.
 
+## Work in two projects
+
+Choose **File → New Window** on macOS, or press **Shift+⌘+N** on macOS or **Ctrl+Shift+N** on Linux and Windows. Open the second project from the new Home window. You can also choose **Open in New Window** from a project card's menu.
+
+Each project keeps its own canvas and undo history. Opening a project that already has a window brings that window forward. Closing one project saves it and leaves the other windows open.
+
 ## What's included
 
 | Area | What you can do |
