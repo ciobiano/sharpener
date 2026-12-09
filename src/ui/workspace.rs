@@ -224,15 +224,17 @@ fn project_tab(ui: &mut Ui, name: &str, width: f32, active: bool) -> (bool, bool
         pos2(rect.right() - 4.0 - 9.0, rect.center().y),
         egui::Vec2::splat(18.0),
     );
+    let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0));
+    theme::paint_icon(ui.painter(), icon, Icon::Page, p.icon_muted);
     let label = one_line(
         ui,
         name,
         egui::FontId::proportional(theme::CONTROL_LABEL),
         if active { p.text } else { p.secondary },
-        close.left() - rect.left() - 14.0,
+        close.left() - rect.left() - 32.0,
     );
     ui.painter().galley(
-        pos2(rect.left() + 10.0, rect.center().y - label.size().y / 2.0),
+        pos2(rect.left() + 28.0, rect.center().y - label.size().y / 2.0),
         label,
         p.text,
     );
