@@ -258,4 +258,8 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
 finish
-echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\" $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"
+# The release notes, if written, are in docs/releases/v<build>.md.
+notes=docs/releases/v$build.md
+notes_flag=
+[ -f "$notes" ] && notes_flag=" --notes-file $notes"
+echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\"$notes_flag $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"
