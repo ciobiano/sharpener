@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build a universal (Apple Silicon + Intel) Sketch.app, sign it with a Developer ID certificate and
-# the hardened runtime, notarize and staple it, then package it as Sketch.dmg, itself signed,
+# Build a universal (Apple Silicon + Intel) Sharpener.app, sign it with a Developer ID certificate and
+# the hardened runtime, notarize and staple it, then package it as Sharpener.dmg, itself signed,
 # notarized and stapled, with the app icon as its volume icon. That file name is the release asset
-# the download page links to. Next to it go Sketch-<build>.zip, the app alone, and appcast.xml,
+# the download page links to. Next to it go Sharpener-<build>.zip, the app alone, and appcast.xml,
 # the signed update feed that points installed copies at that zip. Everything is written to
 # <cargo target dir>/universal-apple-darwin/release once every step has passed; a failed run
 # leaves the previous build's files there. Upload all three to a release tagged v<build> (the
@@ -158,7 +158,7 @@ finish() {
     echo "built $f"
   done
 }
-app=$work/Sketch.app
+app=$work/Sharpener.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$plist" "$app/Contents/Info.plist"
 for bin in sketch-rs sketch-rs-mcp; do
@@ -192,19 +192,19 @@ codesign --force ${code_opts[@]+"${code_opts[@]}"} --identifier com.heyfabrika.s
 codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [ "$notarize" = 1 ]; then
-  ditto -c -k --keepParent "$app" "$tmp/Sketch.zip"
-  notarize "$tmp/Sketch.zip" "$app"
+  ditto -c -k --keepParent "$app" "$tmp/Sharpener.zip"
+  notarize "$tmp/Sharpener.zip" "$app"
 fi
 
-dmg=$work/Sketch.dmg
+dmg=$work/Sharpener.dmg
 stage=$tmp/dmg
 mkdir "$stage" "$tmp/mnt" "$tmp/check"
-ditto "$app" "$stage/Sketch.app"
+ditto "$app" "$stage/Sharpener.app"
 ln -s /Applications "$stage/Applications"
 cp "$app/Contents/Resources/AppIcon.icns" "$stage/.VolumeIcon.icns"
 # -srcfolder drops the volume's custom-icon flag, so it is set on a writable image that is then
 # compressed.
-hdiutil create -volname Sketch -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
+hdiutil create -volname Sharpener -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
 hdiutil attach -nobrowse -noautoopen -mountpoint "$tmp/mnt" "$tmp/rw.dmg" >/dev/null
 SetFile -a C "$tmp/mnt"
 hdiutil detach "$tmp/mnt" >/dev/null
@@ -217,13 +217,13 @@ if [ "$notarize" = 1 ]; then
 fi
 # Check the app as a user gets it: dragged out of the finished DMG.
 hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$tmp/check" "$dmg" >/dev/null
-ditto "$tmp/check/Sketch.app" "$tmp/copied/Sketch.app"
+ditto "$tmp/check/Sharpener.app" "$tmp/copied/Sharpener.app"
 hdiutil detach "$tmp/check" >/dev/null
-codesign --verify --deep --strict "$tmp/copied/Sketch.app"
-[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/Sketch.app"
+codesign --verify --deep --strict "$tmp/copied/Sharpener.app"
+[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/Sharpener.app"
 
 # ditto keeps the signature and the stapled ticket; plain zip does not.
-zip=$work/Sketch-$build.zip
+zip=$work/Sharpener-$build.zip
 ditto -c -k --keepParent "$app" "$zip"
 [ "$appcast" = 1 ] || { finish; exit 0; }
 
@@ -239,10 +239,10 @@ cat > "$appcast" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Sketch</title>
+    <title>Sharpener</title>
     <link>$repo</link>
     <item>
-      <title>Sketch $label</title>
+      <title>Sharpener $label</title>
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
       <sparkle:version>$build</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
@@ -258,4 +258,4 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
 finish
-echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sketch $label\" $out/Sketch.dmg $out/$(basename "$zip") $out/appcast.xml"
+echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\" $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"

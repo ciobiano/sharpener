@@ -20,7 +20,7 @@ use sketch_rs::mcp::{self, server};
 use tokio::sync::Mutex;
 
 const USAGE: &str = "\
-sketch-rs-mcp: stdio MCP bridge to the running Sketch app
+sketch-rs-mcp: stdio MCP bridge to the running Sharpener app
 
 USAGE:
   sketch-rs-mcp           serve MCP on stdin/stdout (what agent harnesses run)
@@ -55,7 +55,7 @@ impl Bridge {
         let client = config
             .serve(transport)
             .await
-            .map_err(|e| format!("cannot reach Sketch at {}: {e}", self.url))?;
+            .map_err(|e| format!("cannot reach Sharpener at {}: {e}", self.url))?;
         *self.client.lock().await = Some(client);
         Ok(())
     }
@@ -163,8 +163,8 @@ impl ServerHandler for Bridge {
                 r
             }
             Err(e) => CallToolResult::error(vec![ContentBlock::text(format!(
-                "{e}\nThe Sketch app is not running or its MCP server is off. Ask the user to \
-                 start Sketch (it serves MCP while open), then try again."
+                "{e}\nThe Sharpener app is not running or its MCP server is off. Ask the user to \
+                 start Sharpener (it serves MCP while open), then try again."
             ))]),
         };
         Ok(r.into())

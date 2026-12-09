@@ -144,12 +144,12 @@ impl ServerHandler for SketchServer {
             reply,
         };
         let r = if !(self.dispatch)(call) {
-            Err("Sketch is shutting down".to_string())
+            Err("Sharpener is shutting down".to_string())
         } else {
             match tokio::time::timeout(CALL_TIMEOUT, rx).await {
                 Ok(Ok(r)) => r,
-                Ok(Err(_)) => Err("Sketch dropped the call (is it closing?)".into()),
-                Err(_) => Err("Sketch did not answer in time (is a modal dialog open?)".into()),
+                Ok(Err(_)) => Err("Sharpener dropped the call (is it closing?)".into()),
+                Err(_) => Err("Sharpener did not answer in time (is a modal dialog open?)".into()),
             }
         };
         Ok(to_result(r).into())
@@ -251,7 +251,7 @@ pub fn spawn(port: u16, dispatch: Dispatch) -> Result<Running, String> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             format!(
-                "port {port} is in use (another Sketch instance?); set SKETCH_RS_MCP_PORT to use another"
+                "port {port} is in use (another Sharpener instance?); set SKETCH_RS_MCP_PORT to use another"
             )
         } else {
             format!("cannot listen on 127.0.0.1:{port}: {e}")

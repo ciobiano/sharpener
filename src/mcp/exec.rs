@@ -346,7 +346,7 @@ fn find_project(store: &Store, key: &str) -> Result<PathBuf, String> {
 fn check_file(host: &mut dyn Host, a: &Args) -> Result<(), String> {
     if !host.canvas_open() {
         return Err(
-            "No project is open in Sketch (the home screen is showing). Call list_resources \
+            "No project is open in Sharpener (the home screen is showing). Call list_resources \
              and open_file, or create_file then open_file."
                 .into(),
         );
@@ -1159,7 +1159,7 @@ fn export_pdf(host: &mut dyn Host, a: &Args) -> ToolResult {
         None => {
             let dir = out_dir(a);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            unique_path(&dir, project_name.as_deref().unwrap_or("Sketch"), "pdf")
+            unique_path(&dir, project_name.as_deref().unwrap_or("Sharpener"), "pdf")
         }
     };
     let spec = Spec {

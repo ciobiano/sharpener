@@ -11,12 +11,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-Sketch: infinite canvas for planning, working and sketching
+Sharpener: infinite canvas for planning, working and sketching
 
 USAGE:
   sketch-rs                                 open the projects home screen
   sketch-rs PROJECT_DIR                     open a project folder
-  sketch-rs FILE.sketch-rs                  open a Sketch 0.1 document (not autosaved)
+  sketch-rs FILE.sketch-rs                  open a Sharpener 0.1 document (not autosaved)
   sketch-rs --demo                          open the app with a sample board
   sketch-rs --screenshot OUT.png [--home | PROJECT|FILE|--demo] [--size WxH] [--scale S]
                                             render the full UI headlessly to a PNG

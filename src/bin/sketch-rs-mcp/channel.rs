@@ -11,7 +11,7 @@ use sketch_rs::mcp::mentions::{Batch, Mention, WAIT_METHOD};
 use std::{process::Stdio, time::Duration};
 use tokio::io::AsyncWriteExt;
 
-pub const INSTRUCTIONS: &str = "A channel event means the person in Sketch sent you a comment, \
+pub const INSTRUCTIONS: &str = "A channel event means the person in Sharpener sent you a comment, \
 or several at once (the event then lists each commentThreadId). Read each with \
 get_comment_thread using its commentThreadId and the fileId when present, do the work, and \
 reply on the same thread. Use that fileId for follow-up calls.";
@@ -55,7 +55,7 @@ impl Destination {
                     .kill_on_drop(true)
                     .spawn()?;
                 let event = json!({"event":"sketch.comment_mention", "mcpUrl":url,
-                    "message":"Read the indicated message with get_comment_thread and reply in that Sketch thread.",
+                    "message":"Read the indicated message with get_comment_thread and reply in that Sharpener thread.",
                     "mention":mention});
                 let mut input = child.stdin.take().expect("piped stdin");
                 input.write_all(format!("{event}\n").as_bytes()).await?;
@@ -72,10 +72,10 @@ impl Destination {
 /// What Claude Code reads: one comment, or the list the person sent together.
 fn content(m: &Mention) -> String {
     if m.also.is_empty() {
-        return "You were mentioned in a Sketch comment.".into();
+        return "You were mentioned in a Sharpener comment.".into();
     }
     let mut s = format!(
-        "The person in Sketch sent you {} comments together. Work through each one: read it \
+        "The person in Sharpener sent you {} comments together. Work through each one: read it \
          with get_comment_thread, make the change, then reply in its thread.",
         m.also.len() + 1
     );
@@ -173,7 +173,7 @@ async fn next_batch(
         && !(batch.recipient.is_none() && id == sketch_rs::comments::CLAUDE_CODE)
     {
         return Err(
-            "Sketch does not support delivery to this agent. Start a matching build.".into(),
+            "Sharpener does not support delivery to this agent. Start a matching build.".into(),
         );
     }
     Ok(batch)
