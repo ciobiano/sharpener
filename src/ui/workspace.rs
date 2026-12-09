@@ -41,7 +41,7 @@ enum LeftTab {
     #[default]
     Design,
     Theme,
-    Assets,
+    Library,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -84,12 +84,12 @@ pub struct WorkspaceUi {
 
 impl WorkspaceUi {
     pub fn show_assets(&mut self) {
-        self.left_tab = LeftTab::Assets;
+        self.left_tab = LeftTab::Library;
         self.collapsed = false;
     }
 
-    pub(super) fn assets_open(&self) -> bool {
-        self.left_tab == LeftTab::Assets && !self.collapsed
+    pub(super) fn library_open(&self) -> bool {
+        self.left_tab == LeftTab::Library && !self.collapsed
     }
 
     pub(super) fn show_layers(&mut self) {
@@ -114,8 +114,8 @@ impl WorkspaceUi {
     }
 }
 
-/// The strip above everything: the traffic lights, the pinned Home tab and the open
-/// project's tab. Closing the project's tab goes Home, as the Home tab does.
+/// The strip above everything: the traffic lights, the pinned Dashboard tab and the open
+/// project's tab. Closing the project tab returns to the Dashboard.
 pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
     let p = theme::pal(ui);
     egui::Panel::top("window-bar")
@@ -135,11 +135,11 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    let home_tab = home_tab(ui, home);
-                    if home_tab.clicked() && !home {
+                    let dashboard_tab = dashboard_tab(ui, home);
+                    if dashboard_tab.clicked() && !home {
                         ed.run(Action::Home);
                     }
-                    home_tab.context_menu(|ui| {
+                    dashboard_tab.context_menu(|ui| {
                         if ui.button("New Window").clicked() {
                             ed.run(Action::NewWindow);
                             ui.close();
@@ -155,10 +155,10 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
         });
 }
 
-fn home_tab(ui: &mut Ui, selected: bool) -> Response {
+fn dashboard_tab(ui: &mut Ui, selected: bool) -> Response {
     let p = theme::pal(ui);
     let (rect, resp) = ui.allocate_exact_size(vec2(32.0, TAB_H), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, "Home"));
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, "Dashboard"));
     tab_frame(ui, rect, selected, resp.hovered());
     let fg = if selected || resp.hovered() {
         p.text
@@ -167,7 +167,7 @@ fn home_tab(ui: &mut Ui, selected: bool) -> Response {
     };
     let glyph = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::TOOL_GLYPH));
     theme::paint_icon(ui.painter(), glyph, Icon::Dashboard, fg);
-    resp.on_hover_text("Home")
+    resp.on_hover_text("Dashboard")
 }
 
 /// The open project's tab. Returns whether its close button was clicked.
@@ -591,10 +591,10 @@ fn left_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState, compact: bool) {
         ui,
         "navigator-tabs",
         &mut tab,
-        &["Design", "Theme", "Assets"],
+        &["Design", "Theme", "Flow Library"],
         st.reduced_motion,
     );
-    st.workspace.left_tab = [LeftTab::Design, LeftTab::Theme, LeftTab::Assets][tab];
+    st.workspace.left_tab = [LeftTab::Design, LeftTab::Theme, LeftTab::Library][tab];
     ui.add_space(theme::SECTION_GAP);
     horizontal_rule(ui);
     ui.add_space(theme::SECTION_GAP);
@@ -625,7 +625,7 @@ fn left_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState, compact: bool) {
             layers(&mut body, ed, st, compact);
         }
         LeftTab::Theme => inspector::tokens_panel(&mut body, ed),
-        LeftTab::Assets => library::panel(&mut body, ed, st),
+        LeftTab::Library => library::panel(&mut body, ed, st),
     }
     group(ui, footer, Layout::left_to_right(Align::Center), |ui| {
         let p = theme::pal(ui);

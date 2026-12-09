@@ -122,10 +122,10 @@ pub fn entries(ed: &Editor, st: &UiState) -> Vec<Entry> {
         }
     }
     out.push(Entry {
-        label: if st.workspace.assets_open() {
+        label: if st.workspace.library_open() {
             "Show layers".into()
         } else {
-            "Show library".into()
+            "Show Flow Library".into()
         },
         detail: String::new(),
         cmd: Command::ToggleLibrary,
@@ -140,7 +140,7 @@ pub fn entries(ed: &Editor, st: &UiState) -> Vec<Entry> {
     for item in &st.library.library.items {
         out.push(Entry {
             label: format!("Insert: {}", item.name),
-            detail: "Library".into(),
+            detail: "Flow Library".into(),
             cmd: Command::Library(item.id.clone()),
         });
     }
@@ -190,7 +190,7 @@ pub fn run(ed: &mut Editor, st: &mut UiState, cmd: Command) {
             }
         }
         Command::ToggleLibrary => {
-            if st.workspace.assets_open() {
+            if st.workspace.library_open() {
                 st.workspace.show_layers();
             } else {
                 st.workspace.show_assets();

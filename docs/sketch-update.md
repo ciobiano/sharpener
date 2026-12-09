@@ -1,19 +1,19 @@
 # Sharpener workspace update
 
-Sharpener opens to Home, where you can find recent projects, drafts, folders, resources, and Trash. Project cards show a preview of the design. Open a project to return to the canvas, or use the Home button in the window bar to browse again.
+Sharpener opens to the Dashboard, where you can find recent projects, drafts, folders, resources, and Trash. Project cards show a preview of the design. Open a project to return to the canvas, or use the Dashboard button in the window bar to browse again.
 
 ## Start here
 
-1. Open a project from Home or choose **New Project**.
+1. Open a project from the Dashboard or choose **New Project**.
 2. Use the floating toolbar to draw. Select a layer in the left sidebar and edit its properties in **Style** on the right.
 3. Use **Agent → Comments** to pin feedback to the canvas. Comment attachments are stored with the project.
 4. Build and test a clickable flow with the [prototype walkthrough](prototypes.md).
 
-The theme button on Home switches between light and dark. Sharpener saves the choice for the next launch. The Linux desktop installer adds a launcher and app icon. See [Build and run](../README.md#build-and-run) for installation on macOS, Linux, and Windows.
+The theme button on the Dashboard switches between light and dark. Sharpener saves the choice for the next launch. The Linux desktop installer adds a launcher and app icon. See [Build and run](../README.md#build-and-run) for installation on macOS, Linux, and Windows.
 
 ## Work in two projects
 
-Choose **File → New Window** on macOS, or press **Shift+⌘+N** on macOS or **Ctrl+Shift+N** on Linux and Windows. Open the second project from the new Home window. You can also choose **Open in New Window** from a project card's menu.
+Choose **File → New Window** on macOS, or press **Shift+⌘+N** on macOS or **Ctrl+Shift+N** on Linux and Windows. Open the second project from the Dashboard in the new window. You can also choose **Open in New Window** from a project card's menu.
 
 Each project keeps its own canvas and undo history. Opening a project that already has a window brings that window forward. Closing one project saves it and leaves the other windows open.
 
@@ -21,8 +21,9 @@ Each project keeps its own canvas and undo history. Opening a project that alrea
 
 | Area | What you can do |
 |---|---|
-| Home and workspace | Browse projects, organize local files, search layers, and resize or hide the sidebars. |
+| Dashboard and workspace | Browse projects, organize local files, search layers, and resize or hide the sidebars. |
 | Prototype playback | Link screens on one page, morph between states within a screen, and restart the flow at its starting frame. |
+| Flow Library | Insert starter flowchart shapes or save selected layers for reuse across projects. |
 | Design and feedback | Style layers with fills, borders, shadows, and filters. Use tokens for shared values and comments for feedback. |
 | Fonts | Use installed font families and weights in text. A missing family falls back to Inter. Install the same fonts on each machine when matching text layout matters. |
 | Agent imports | Import inline SVG with its original `viewBox` and place absolute elements pinned to the right or bottom after their container size is known. |
@@ -46,4 +47,4 @@ cargo test
 git diff --check
 ```
 
-The tests cover prototype state changes and navigation, project persistence, theme rendering, HTML and SVG import, and font selection. For a desktop smoke test, launch Sharpener, switch themes on Home, then build and play the two-frame example in the prototype guide.
+The tests cover prototype state changes and navigation, project persistence, theme rendering, HTML and SVG import, and font selection. For a desktop smoke test, launch Sharpener, switch themes on the Dashboard, then build and play the two-frame example in the prototype guide.

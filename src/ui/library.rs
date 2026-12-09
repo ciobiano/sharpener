@@ -1,4 +1,4 @@
-//! The Library tab: reusable shapes with vector previews; click to insert, add the selection,
+//! The Flow Library tab: reusable shapes with vector previews; click to insert, add the selection,
 //! rename or delete items.
 
 use super::UiState;
@@ -73,7 +73,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         let can_add = !ed.top_selection().is_empty();
         if ui
             .add_enabled(can_add, egui::Button::new("+ Add selection"))
-            .on_hover_text("Save the selected layers as a reusable item")
+            .on_hover_text("Save the selected layers to the Flow Library")
             .clicked()
         {
             let ids = ed.top_selection();
@@ -171,7 +171,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                                     lib.renaming = Some((it.id.clone(), it.name.clone()));
                                     ui.close();
                                 }
-                                if ui.button("Remove from library").clicked() {
+                                if ui.button("Remove from Flow Library").clicked() {
                                     remove = Some(it.id.clone());
                                     ui.close();
                                 }
