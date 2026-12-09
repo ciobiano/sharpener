@@ -3338,8 +3338,16 @@ version = "0.0.0"
 dependencies = [
  "egui",
  "image",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "resvg",
  "serde_json",
  "sketch-rs",
+ "wgpu",
 ]
 
 [[package]]

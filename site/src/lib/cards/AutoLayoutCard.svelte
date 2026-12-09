@@ -92,7 +92,7 @@
 	.thumb {
 		width: 36px;
 		height: 36px;
-		border-radius: 8px;
+		border-radius: var(--radius-card);
 	}
 
 	.text {
@@ -115,7 +115,7 @@
 		position: absolute;
 		height: 14px;
 		padding: 0 4px;
-		border-radius: 3px;
+		border-radius: var(--radius-thumb);
 		background: var(--guide);
 		color: #fff;
 		font-size: 9.5px;
@@ -128,7 +128,7 @@
 		position: absolute;
 		height: 16px;
 		padding: 0 6px;
-		border-radius: 4px;
+		border-radius: var(--radius-control);
 		background: var(--select);
 		color: #fff;
 		font-size: 10px;
@@ -148,7 +148,7 @@
 		place-items: center;
 		width: 20px;
 		height: 20px;
-		border-radius: 6px;
+		border-radius: var(--radius-track);
 	}
 
 	.icon.on {
