@@ -69,10 +69,6 @@
 
 <div class="showcase">
 	<div class="frame" {@attach observe}>
-		<!-- Until the video plays, a still of how it ends. Inline, so the URL resolves against the
-		     page; the browser skips the background of the one that is hidden. -->
-		<div class="poster light" style:background-image="url({asset('demo/light.webp')})"></div>
-		<div class="poster dark" style:background-image="url({asset('demo/dark.webp')})"></div>
 		<video
 			bind:this={video}
 			{src}
@@ -133,7 +129,9 @@
 		width: 100%;
 	}
 
-	/* The recording is the whole app window, traffic lights included. */
+	/* The recording is the whole app window, traffic lights included. Until it plays, the frame
+	   shows a still of how it ends. Each theme's still is set by a rule that only matches in that
+	   theme, so the browser fetches just the one it shows. The paths are static/demo/. */
 	.frame {
 		position: relative;
 		width: 100%;
@@ -141,36 +139,20 @@
 		aspect-ratio: 16 / 10;
 		overflow: hidden;
 		border-radius: var(--radius-panel);
-		background: #1e1e1e;
+		background: #1e1e1e url('/demo/dark.webp') center / cover no-repeat;
 		box-shadow:
 			0 0 0 1px rgba(255, 255, 255, 0.09),
 			0 40px 120px -20px rgba(0, 0, 0, 0.8);
 	}
 
 	:global(:root[data-theme='light']) .frame {
-		background: #f5f5f7;
+		background: #f5f5f7 url('/demo/light.webp') center / cover no-repeat;
 		box-shadow:
 			0 0 0 1px rgba(0, 0, 0, 0.08),
 			0 40px 100px -24px rgba(0, 0, 0, 0.35);
 	}
 
-	.poster {
-		position: absolute;
-		inset: 0;
-		background: center / cover no-repeat;
-	}
-
-	.poster.light,
-	:global(:root[data-theme='light']) .poster.dark {
-		display: none;
-	}
-
-	:global(:root[data-theme='light']) .poster.light {
-		display: block;
-	}
-
 	video {
-		position: relative;
 		display: block;
 		width: 100%;
 		height: 100%;
