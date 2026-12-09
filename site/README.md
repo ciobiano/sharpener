@@ -35,7 +35,7 @@ npm run preview   # serves the build, including /download
   `src/lib/demo/Showcase.svelte`. Its storyboard is
   `scripts/screenshots/src/bin/demo/script.rs`; see Video below.
 - The feature cards: `src/lib/cards/`, one looping animation per card.
-- Version, name, title, description and URLs: `src/lib/site.ts`. Bump `VERSION` when a release ships.
+- Version, name, title, description and URLs: `src/lib/site.ts`. When a release ships, update `VERSION` and match the DMG filename in `DOWNLOAD_URL` to the published asset. Check that `/download` redirects to the asset and that GitHub serves it.
 - `static/robots.txt` and `static/sitemap.xml` repeat the site URL; update them if `SITE_URL` changes.
 
 ## Images

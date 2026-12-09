@@ -1,7 +1,6 @@
 <!-- Layout and styles from the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/routes/+page.svelte). -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import DownloadCount from '#lib/DownloadCount.svelte';
 	import Logo from '#lib/Logo.svelte';
 	import AgentCard from '#lib/cards/AgentCard.svelte';
 	import AutoLayoutCard from '#lib/cards/AutoLayoutCard.svelte';
@@ -34,29 +33,29 @@
 			title: 'Design',
 			cards: [
 				{
-					title: 'Frames that lay themselves out',
-					body: 'Auto layout stacks, wraps and spaces what you put in a frame, and constraints pin it when the frame resizes. Change a component and every instance follows, overrides intact.',
+					title: 'Build screens that adapt',
+					body: 'Use auto layout to keep rows and columns spaced as you add to them. Reuse buttons and other elements as components so edits carry through to their instances.',
 					Visual: AutoLayoutCard
 				},
 				{
-					title: 'Pen, booleans and paint',
-					body: 'Draw Béziers with the pen, then pull anchors and handles into shape. Union, subtract, intersect or exclude shapes, and paint them with gradients, image fills and blend modes.',
+					title: 'Draw your own icons',
+					body: 'Draw a curve with the pen, adjust its handles, and combine or cut shapes to get the outline you want. Add color, a gradient, or an image fill.',
 					Visual: PenCard
 				}
 			]
 		},
 		{
 			id: 'whiteboard',
-			title: 'A whiteboard, too',
+			title: 'Whiteboard',
 			cards: [
 				{
-					title: 'Hand-drawn when you want it',
-					body: 'Switch any shape to hand-drawn for sketchy strokes and hatched fills. Choose how sloppy it looks, change the fill style, or roll a new wobble.',
+					title: 'Map out the flow',
+					body: 'Draw a few boxes, connect them with arrows, and give the shapes a hand-drawn look. The arrows follow when you move the boxes.',
 					Visual: HandDrawnCard
 				},
 				{
-					title: 'Stickies, ink and a laser',
-					body: 'Drop sticky notes in six colors, write freehand with pressure and smoothing, and point at things with a laser trail that fades as you go.',
+					title: 'Keep notes beside the work',
+					body: 'Pin a sticky note next to a screen, mark it up with freehand ink, or point to a detail with a laser trail that fades.',
 					Visual: StickiesCard
 				}
 			]
@@ -66,13 +65,13 @@
 			title: 'Agents and files',
 			cards: [
 				{
-					title: 'Agents draw with you',
-					body: 'The app runs a local MCP server, so Claude Code, Codex or any MCP client can create artboards, write HTML that lands as real layers, and take screenshots to check the result.',
+					title: 'Edit what your agent draws',
+					body: 'Connect Claude Code or Codex through the local MCP server. Ask it to turn HTML into editable layers or take a screenshot of what it drew.',
 					Visual: AgentCard
 				},
 				{
-					title: 'Files you own',
-					body: 'Each project is a plain folder of JSON in your Documents, saved as you work with crash-safe writes. Export PNG, SVG or PDF, and import SVG or .excalidraw scenes.',
+					title: 'Projects live on your Mac',
+					body: 'Sharpener saves each project to a folder on your Mac as you work. Bring in an SVG or Excalidraw board. Share your work as PNG, SVG, or PDF.',
 					Visual: FilesCard
 				}
 			]
@@ -180,12 +179,12 @@
 		<div class="logo"><Logo size={112} /></div>
 		<h1>Sketch it, then design it.</h1>
 		<p class="lede">
-			A fast, native canvas for the Mac, written in Rust. Sketch the flow by hand, then design the real
-			screen right next to it.
+			Draw the flow by hand, then build the screens beside it. Sharpener gives you a whiteboard and
+			design tools on the same canvas.
 		</p>
 		<div class="cta">
 			{@render download()}
-			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later<DownloadCount repo={REPO_URL} /></p>
+			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later</p>
 		</div>
 	</header>
 
@@ -215,7 +214,7 @@
 	<section id="shortcuts" class="section split" aria-labelledby="shortcuts-title">
 		<div class="intro" {@attach reveal}>
 			<h2 id="shortcuts-title">Shortcuts</h2>
-			<p>Every tool has a key. ⌘K finds any action, tool, page or layer, and ? lists more than a hundred shortcuts.</p>
+			<p>Press ⌘K to find an action, tool, page, or layer. Press ? to see the full shortcut list.</p>
 		</div>
 		<ul class="shortcuts" {@attach reveal}>
 			{#each shortcuts as shortcut (shortcut.label)}
@@ -232,8 +231,10 @@
 	<section id="install" class="section" aria-labelledby="install-title">
 		<div class="intro" {@attach reveal}>
 			<h2 id="install-title">Install</h2>
-			<p>Free and open source. macOS {MIN_MACOS} or later on {ARCH}. On Linux, build it from source.</p>
+			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.
+				Version {VERSION} appears as Sketch when installed.</p>
 			{@render download()}
+			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
 	</section>
 </main>
@@ -243,7 +244,7 @@
 		<Logo size={20} />
 		<span>{NAME}</span>
 	</div>
-	<p>Made by Micky. Your projects stay on your Mac.</p>
+	<p>Forked from <a class="link" href="https://github.com/michaelshimeles/sketch">Sketch by Micky</a>.</p>
 	<a class="link" href={REPO_URL}>
 		{@render github()}
 		GitHub
