@@ -603,7 +603,7 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
     if response.clicked() {
         hv.actions.push(HomeAction::Open(e.dir.clone()));
     }
-    if response.hovered() || response.has_focus() {
+    if ui.rect_contains_pointer(response.rect) || response.has_focus() {
         ui.painter().rect_stroke(
             response.rect,
             theme::CARD_RADIUS,
