@@ -447,6 +447,14 @@ fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
         .cloned()
         .collect();
     if entries.is_empty() {
+        if query.is_empty() && hv.section == HomeSection::Recents {
+            ui.label("No recently opened projects");
+            if ui.button("Open Drafts").clicked() {
+                hv.section = HomeSection::Drafts;
+                hv.search.clear();
+            }
+            return;
+        }
         ui.label(if !query.is_empty() {
             "No matching projects"
         } else {
@@ -483,9 +491,14 @@ fn project_grid(ui: &mut Ui, hv: &mut HomeView, entries: &[Entry]) {
     }
 }
 
-fn card_frame(ui: &mut Ui, hv: &mut HomeView, thumb: Option<&Path>) -> egui::Response {
+fn card_frame(
+    ui: &mut Ui,
+    hv: &mut HomeView,
+    thumb: Option<&Path>,
+    sense: egui::Sense,
+) -> egui::Response {
     let p = theme::pal(ui);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(CARD_W, THUMB_H), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(CARD_W, THUMB_H), sense);
     let painter = ui.painter();
     painter.rect_filled(rect, theme::CARD_RADIUS, p.control);
     if let Some(t) = thumb.and_then(|t| hv.thumb(ui.ctx(), t)) {
@@ -521,17 +534,18 @@ fn card_frame(ui: &mut Ui, hv: &mut HomeView, thumb: Option<&Path>) -> egui::Res
 
 fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
     let p = theme::pal(ui);
-    let card = ui
-        .vertical(|ui| {
+    let mut menu_rect = None;
+    let card = ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt(&e.manifest.id)
+            .layout(egui::Layout::top_down(egui::Align::Min))
+            .sense(egui::Sense::click()),
+        |ui| {
             ui.set_max_width(CARD_W + 12.0);
             egui::Frame::NONE.inner_margin(6).show(ui, |ui| {
                 ui.set_width(CARD_W);
                 ui.spacing_mut().item_spacing.y = 2.0;
-                let resp = card_frame(ui, hv, e.thumbnail.as_deref());
-                if resp.double_clicked() {
-                    hv.actions.push(HomeAction::Open(e.dir.clone()));
-                }
-                resp.context_menu(|ui| card_menu(ui, hv, e));
+                card_frame(ui, hv, e.thumbnail.as_deref(), egui::Sense::hover());
                 ui.add_space(6.0);
                 let renaming = hv.renaming.as_ref().is_some_and(|(d, _)| *d == e.dir);
                 if renaming {
@@ -546,20 +560,14 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
                     }
                 } else {
                     ui.horizontal(|ui| {
-                        let name = ui.add(
+                        ui.add(
                             egui::Label::new(
                                 RichText::new(&e.manifest.name).font(theme::semibold(theme::BODY)),
                             )
-                            .truncate()
-                            .sense(egui::Sense::click()),
+                            .truncate(),
                         );
-                        if name.double_clicked() {
-                            hv.renaming = Some((e.dir.clone(), e.manifest.name.clone()));
-                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let more = theme::icon_button(ui, Icon::More, 20.0, false)
-                                .on_hover_text("More");
-                            egui::Popup::menu(&more).show(|ui| card_menu(ui, hv, e));
+                            menu_rect = Some(ui.allocate_space(egui::vec2(20.0, 20.0)).1);
                         });
                     });
                 }
@@ -575,11 +583,29 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
                     .color(p.secondary),
                 );
             })
-        })
-        .inner;
-    if ui.rect_contains_pointer(card.response.rect) {
+        },
+    );
+    if let Some(rect) = menu_rect {
+        let mut menu_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt((&e.manifest.id, "menu"))
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let more = theme::icon_button(&mut menu_ui, Icon::More, 20.0, false).on_hover_text("More");
+        egui::Popup::menu(&more).show(|ui| card_menu(ui, hv, e));
+    }
+    let response = card.response;
+    response.context_menu(|ui| card_menu(ui, hv, e));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &e.manifest.name)
+    });
+    if response.clicked() {
+        hv.actions.push(HomeAction::Open(e.dir.clone()));
+    }
+    if response.hovered() || response.has_focus() {
         ui.painter().rect_stroke(
-            card.response.rect,
+            response.rect,
             theme::CARD_RADIUS,
             egui::Stroke::new(1.5, p.primary),
             egui::StrokeKind::Inside,
@@ -663,7 +689,7 @@ fn trash_grid(ui: &mut Ui, hv: &mut HomeView) {
                     ui.set_width(CARD_W);
                     let thumb = e.dir.join(crate::project::THUMBNAIL);
                     let thumb = thumb.is_file().then_some(thumb);
-                    let resp = card_frame(ui, hv, thumb.as_deref());
+                    let resp = card_frame(ui, hv, thumb.as_deref(), egui::Sense::click());
                     resp.context_menu(|ui| {
                         if ui.button("Restore").clicked() {
                             hv.actions.push(HomeAction::Restore(e.dir.clone()));

@@ -158,30 +158,45 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                     }
                     if !home || tabs.len() > 1 {
                         let available = (ui.available_width() - TAB_H - 4.0).max(0.0);
-                        let width = (available / tabs.len().max(1) as f32 - 2.0).clamp(84.0, TAB_W);
-                        if !tabs.is_empty() {
-                            egui::ScrollArea::horizontal()
-                                .id_salt("project-tabs")
-                                .max_width(available)
-                                .scroll_bar_visibility(
-                                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                                )
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        for (id, label, _) in tabs {
-                                            ui.push_id(*id, |ui| {
-                                                let active = *id == st.active_project_tab;
-                                                let (selected, closed) =
-                                                    project_tab(ui, label, width, active);
-                                                if closed {
-                                                    ed.requests.push(AppRequest::CloseTab(*id));
-                                                } else if selected && !active {
-                                                    ed.requests.push(AppRequest::SelectTab(*id));
-                                                }
-                                            });
+                        let overflow = tabs.len() as f32 * (84.0 + 2.0) > available;
+                        let width = if overflow {
+                            (available - TAB_H - 4.0).clamp(0.0, TAB_W)
+                        } else {
+                            (available / tabs.len().max(1) as f32 - 2.0).clamp(84.0, TAB_W)
+                        };
+                        for (id, label, _) in tabs {
+                            let active = *id == st.active_project_tab;
+                            if overflow && !active {
+                                continue;
+                            }
+                            ui.push_id(*id, |ui| {
+                                let (selected, closed) = project_tab(ui, label, width, active);
+                                if closed {
+                                    ed.requests.push(AppRequest::CloseTab(*id));
+                                } else if selected && !active {
+                                    ed.requests.push(AppRequest::SelectTab(*id));
+                                }
+                            });
+                        }
+                        if overflow {
+                            let menu = theme::icon_button(ui, Icon::ChevronDown, TAB_H, false);
+                            menu.widget_info(|| {
+                                WidgetInfo::labeled(WidgetType::Button, true, "All project tabs")
+                            });
+                            let menu = menu.on_hover_text("All project tabs");
+                            egui::Popup::menu(&menu).show(|ui| {
+                                for (id, label, _) in tabs {
+                                    ui.push_id(*id, |ui| {
+                                        if ui
+                                            .selectable_label(*id == st.active_project_tab, label)
+                                            .clicked()
+                                        {
+                                            ed.requests.push(AppRequest::SelectTab(*id));
+                                            ui.close();
                                         }
                                     });
-                                });
+                                }
+                            });
                         }
                         let plus = theme::icon_button(ui, Icon::Plus, TAB_H, false);
                         plus.widget_info(|| {
