@@ -30,48 +30,48 @@
 	const sections = [
 		{
 			id: 'design',
-			title: 'Design',
+			title: 'Design the screen',
 			cards: [
 				{
-					title: 'Build screens that adapt',
-					body: 'Use auto layout to keep rows and columns spaced as you add to them. Reuse buttons and other elements as components so edits carry through to their instances.',
+					title: 'Make room for the next change',
+					body: 'Add another item to a list and let auto layout handle the spacing. Turn a button into a component to update its copies from one place.',
 					Visual: AutoLayoutCard
 				},
 				{
-					title: 'Draw your own icons',
-					body: 'Draw a curve with the pen, adjust its handles, and combine or cut shapes to get the outline you want. Add color, a gradient, or an image fill.',
+					title: 'Draw the details by hand',
+					body: 'Draw and adjust curves with the pen. Join shapes or cut one out of another to make the outline, then fill it with a color, gradient, or image.',
 					Visual: PenCard
 				}
 			]
 		},
 		{
 			id: 'whiteboard',
-			title: 'Whiteboard',
+			title: 'Work out the flow',
 			cards: [
 				{
-					title: 'Map out the flow',
-					body: 'Draw a few boxes, connect them with arrows, and give the shapes a hand-drawn look. The arrows follow when you move the boxes.',
+					title: 'Move the boxes around',
+					body: 'Connect the steps with arrows. When you move a box, its attached arrows move with it. Give the boxes a hand-drawn look.',
 					Visual: HandDrawnCard
 				},
 				{
-					title: 'Keep notes beside the work',
-					body: 'Pin a sticky note next to a screen, mark it up with freehand ink, or point to a detail with a laser trail that fades.',
+					title: 'Leave a note where it matters',
+					body: 'Put an open question on a sticky note beside the screen. Draw over the part you want to revisit, or point it out with the laser pointer.',
 					Visual: StickiesCard
 				}
 			]
 		},
 		{
 			id: 'agents',
-			title: 'Agents and files',
+			title: 'Work with agents and local files',
 			cards: [
 				{
-					title: 'Edit what your agent draws',
-					body: 'Connect Claude Code or Codex through the local MCP server. Ask it to turn HTML into editable layers or take a screenshot of what it drew.',
+					title: 'Give your agent a place to draw',
+					body: 'Connect Claude Code or Codex to Sharpener through its local MCP server. Your agent can turn HTML into layers you can edit and take screenshots of the canvas.',
 					Visual: AgentCard
 				},
 				{
-					title: 'Projects live on your Mac',
-					body: 'Sharpener saves each project to a folder on your Mac as you work. Bring in an SVG or Excalidraw board. Share your work as PNG, SVG, or PDF.',
+					title: 'Open your project as a folder',
+					body: 'Sharpener saves your work to a folder on your Mac as you go. Start with an SVG or an Excalidraw board, then export your work as PNG, SVG, or PDF.',
 					Visual: FilesCard
 				}
 			]
@@ -177,10 +177,10 @@
 <main id="top">
 	<header class="hero">
 		<div class="logo"><Logo size={112} /></div>
-		<h1>Sketch it, then design it.</h1>
+		<h1>Keep the rough work in view.</h1>
 		<p class="lede">
-			Draw the flow by hand, then build the screens beside it. Sharpener gives you a whiteboard and
-			design tools on the same canvas.
+			Sharpener is a design and whiteboard app for Mac. Map out a flow, leave yourself notes, and build
+			the screens right beside them.
 		</p>
 		<div class="cta">
 			{@render download()}
@@ -230,7 +230,7 @@
 
 	<section id="install" class="section" aria-labelledby="install-title">
 		<div class="intro" {@attach reveal}>
-			<h2 id="install-title">Install</h2>
+			<h2 id="install-title">Get Sharpener for Mac</h2>
 			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.
 				Version {VERSION} appears as Sketch when installed.</p>
 			{@render download()}
@@ -244,7 +244,7 @@
 		<Logo size={20} />
 		<span>{NAME}</span>
 	</div>
-	<p>Forked from <a class="link" href="https://github.com/michaelshimeles/sketch">Sketch by Micky</a>.</p>
+	<p><a class="link" href={`${REPO_URL}#license`}>Open-source licenses</a></p>
 	<a class="link" href={REPO_URL}>
 		{@render github()}
 		GitHub

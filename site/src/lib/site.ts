@@ -12,9 +12,9 @@ export const MIN_MACOS = '11';
 export const NAME = 'Sharpener';
 export const TITLE = `${NAME}: a design and whiteboard app for Mac`;
 export const DESCRIPTION =
-	'Sketch a user flow, design the screens beside it, and save the whole project on your Mac. Sharpener is free and open source.';
+	'Sharpener is a free design and whiteboard app for Mac. Keep user flows, notes, and editable screens on one canvas, with projects saved on your Mac.';
 export const OG_IMAGE = `${SITE_URL}/og.jpg`;
-export const OG_IMAGE_ALT = `The ${NAME} icon and the words "Sketch it, then design it." beside the app in dark mode, with a phone screen design, sticky notes and a hand-drawn flow chart`;
+export const OG_IMAGE_ALT = `The ${NAME} icon and the words "Keep the rough work in view." beside the app in dark mode, with a trail app screen, sticky notes and freehand marks`;
 
 const app = {
 	'@context': 'https://schema.org',
