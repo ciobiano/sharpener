@@ -129,6 +129,8 @@ pub enum AppRequest {
     RenameProject(String),
     New,
     NewWindow,
+    #[cfg(target_os = "macos")]
+    NewTab,
     Open,
     Save,
     SaveAs,

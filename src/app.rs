@@ -48,7 +48,7 @@ pub struct App {
     recording_source: Option<(Option<PathBuf>, String)>,
     /// A stopped recording being finished off the UI thread, with its layer name.
     finishing: Option<(crate::io::video::Finishing, String)>,
-    window_requests: Vec<Start>,
+    window_requests: Vec<WindowRequest>,
     other_projects: Vec<PathBuf>,
     mentions: Option<crate::mcp::mentions::Mentions>,
     preferences_saved: bool,
@@ -71,6 +71,12 @@ pub enum Start {
     Project(PathBuf),
     /// A scratch editor that is not backed by a project (demo, tests).
     Scratch(Box<Editor>),
+}
+
+enum WindowRequest {
+    Open(Start),
+    #[cfg(target_os = "macos")]
+    NewTab,
 }
 
 impl App {
@@ -250,7 +256,8 @@ impl App {
 
     fn open_project(&mut self, dir: &Path) {
         if self.project_is_open_in_another_window(dir) {
-            self.window_requests.push(Start::Project(dir.to_owned()));
+            self.window_requests
+                .push(WindowRequest::Open(Start::Project(dir.to_owned())));
             return;
         }
         if self.session.project.is_some() && !self.save_project(true) {
@@ -352,7 +359,8 @@ impl App {
                     Ok(())
                 }
                 HomeAction::OpenInNewWindow(dir) => {
-                    self.window_requests.push(Start::Project(dir));
+                    self.window_requests
+                        .push(WindowRequest::Open(Start::Project(dir)));
                     Ok(())
                 }
                 HomeAction::Rename(ref dir, _) | HomeAction::Trash(ref dir)
@@ -832,7 +840,11 @@ impl App {
                     self.place_image_file(&p, at);
                 }
                 AppRequest::New => self.new_project(),
-                AppRequest::NewWindow => self.window_requests.push(Start::Home),
+                AppRequest::NewWindow => {
+                    self.window_requests.push(WindowRequest::Open(Start::Home))
+                }
+                #[cfg(target_os = "macos")]
+                AppRequest::NewTab => self.window_requests.push(WindowRequest::NewTab),
                 AppRequest::Open => {
                     if self.session.project.is_some() {
                         if let Some(p) = rfd::FileDialog::new()
@@ -1741,7 +1753,7 @@ impl Windows {
         })
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop, start: Start) {
+    fn open(&mut self, event_loop: &ActiveEventLoop, start: Start) -> WindowId {
         if let Start::Project(dir) = &start
             && let Some(id) = self.project_window(dir)
         {
@@ -1749,7 +1761,7 @@ impl Windows {
                 gfx.window.focus_window();
             }
             self.active = Some(id);
-            return;
+            return id;
         }
 
         let mut app = App::new(start, self.store.clone());
@@ -1758,6 +1770,15 @@ impl Windows {
         let id = app.gfx.as_ref().unwrap().window.id();
         self.windows.insert(id, app);
         self.active = Some(id);
+        id
+    }
+
+    #[cfg(target_os = "macos")]
+    fn open_tab(&mut self, event_loop: &ActiveEventLoop, source: WindowId) {
+        let id = self.open(event_loop, Start::Home);
+        let parent = &self.windows[&source].gfx.as_ref().unwrap().window;
+        let tab = &self.windows[&id].gfx.as_ref().unwrap().window;
+        crate::macos::add_project_tab(parent, tab);
     }
 
     fn prepare(&mut self, id: WindowId) -> Option<&mut App> {
@@ -1799,6 +1820,7 @@ impl ApplicationHandler<UserEvent> for Windows {
         if let Some(start) = self.initial.take() {
             #[cfg(target_os = "macos")]
             {
+                crate::macos::use_explicit_window_tabs();
                 self.menu = Some(crate::macos::install_menu());
             }
             self.open(event_loop, start);
@@ -1841,7 +1863,13 @@ impl ApplicationHandler<UserEvent> for Windows {
             }
         }
         for request in requests {
-            self.open(event_loop, request);
+            match request {
+                WindowRequest::Open(start) => {
+                    self.open(event_loop, start);
+                }
+                #[cfg(target_os = "macos")]
+                WindowRequest::NewTab => self.open_tab(event_loop, id),
+            }
         }
         #[cfg(target_os = "macos")]
         if let (Some(menu), Some(app)) =

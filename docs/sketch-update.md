@@ -13,7 +13,7 @@ The theme button on the Dashboard switches between light and dark. Sharpener sav
 
 ## Work in two projects
 
-Choose **File → New Window** on macOS, or press **Shift+⌘+N** on macOS or **Ctrl+Shift+N** on Linux and Windows. Open the second project from the Dashboard in the new window. You can also choose **Open in New Window** from a project card's menu.
+On macOS, click the **+** beside the current project tab, then open or create another project from the Dashboard in the new tab. For a separate window, press **Shift+⌘+N** on macOS or **Ctrl+Shift+N** on Linux and Windows. You can also choose **Open in New Window** from a project card's menu.
 
 Each project keeps its own canvas and undo history. Opening a project that already has a window brings that window forward. Closing one project saves it and leaves the other windows open.
 

@@ -145,8 +145,24 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                             ui.close();
                         }
                     });
-                    if !home && project_tab(ui, project_label(ed, st)) {
-                        ed.run(Action::Home);
+                    if !home {
+                        if project_tab(ui, project_label(ed, st)) {
+                            ed.run(Action::Home);
+                        }
+                        #[cfg(target_os = "macos")]
+                        {
+                            let add_project = theme::icon_button(ui, Icon::Plus, TAB_H, false);
+                            add_project.widget_info(|| {
+                                WidgetInfo::labeled(
+                                    WidgetType::Button,
+                                    true,
+                                    "Open another project",
+                                )
+                            });
+                            if add_project.on_hover_text("Open another project").clicked() {
+                                ed.requests.push(AppRequest::NewTab);
+                            }
+                        }
                     }
                 },
             );

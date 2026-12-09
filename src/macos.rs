@@ -23,6 +23,20 @@ fn ns_window(window: &Window) -> Option<objc2::rc::Retained<NSWindow>> {
     view.window()
 }
 
+pub fn use_explicit_window_tabs() {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
+    }
+}
+
+pub fn add_project_tab(parent: &Window, tab: &Window) {
+    use objc2_app_kit::NSWindowOrderingMode;
+    if let (Some(parent), Some(tab)) = (ns_window(parent), ns_window(tab)) {
+        parent.addTabbedWindow_ordered(&tab, NSWindowOrderingMode::Above);
+        tab.makeKeyAndOrderFront(None);
+    }
+}
+
 /// Put an NSVisualEffectView (Sidebar material, behind-window blending) behind the app, so
 /// wherever wgpu leaves pixels transparent the desktop shows through, blurred, as in a native
 /// sidebar. It is a subview of winit's content view whose layer is pushed behind wgpu's Metal
