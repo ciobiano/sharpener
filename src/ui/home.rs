@@ -221,14 +221,7 @@ pub fn draw(
                         }
                     } else if hv.section != HomeSection::Resources {
                         let draft = hv.section == HomeSection::Drafts;
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(if draft { "New Draft" } else { "New Project" })
-                                        .color(p.primary_text),
-                                )
-                                .fill(p.primary),
-                            )
+                        if create_button(ui, if draft { "New Draft" } else { "New Project" })
                             .clicked()
                         {
                             hv.actions.push(if draft {
@@ -405,6 +398,18 @@ fn folder_list(ui: &mut Ui, hv: &mut HomeView) {
     }
 }
 
+fn create_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let p = theme::pal(ui);
+    let icon = egui::Atom::custom(ui.id().with("create-plus"), egui::vec2(14.0, 14.0));
+    let button = egui::Button::new((icon, RichText::new(label).color(p.primary_text)))
+        .fill(p.primary)
+        .atom_ui(ui);
+    for (_, rect) in button.custom_rects() {
+        theme::paint_icon(ui.painter(), rect, Icon::Plus, p.primary_text);
+    }
+    button.response
+}
+
 fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
     let p = theme::pal(ui);
     if hv.entries.is_empty() && hv.section == HomeSection::Recents {
@@ -417,13 +422,7 @@ fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
                     .color(p.secondary),
             );
             ui.add_space(theme::SECTION_GAP);
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("New Project").color(p.primary_text))
-                        .fill(p.primary),
-                )
-                .clicked()
-            {
+            if create_button(ui, "New Project").clicked() {
                 hv.actions.push(HomeAction::New);
             }
         });
