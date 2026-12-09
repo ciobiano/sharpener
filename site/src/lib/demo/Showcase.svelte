@@ -1,73 +1,119 @@
-<!-- From the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/lib/demo/Showcase.svelte). -->
+<!-- The controls follow the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/lib/demo/Showcase.svelte). -->
 <script lang="ts">
+	import { asset } from '$app/paths';
+	import type { Attachment } from 'svelte/attachments';
 	import { span } from '#lib/ease.js';
-	import Scene from './Scene.svelte';
-	import type { Player } from './player.svelte.js';
-	import { CHAPTERS, DURATION, STAGE } from './script.js';
+	import { onFrame } from '#lib/frame.js';
+	import { reducedMotion, watchVisibility } from '#lib/motion.svelte.js';
+	import { theme } from '#lib/theme.svelte.js';
+	import data from './chapters.json';
 
-	let { player }: { player: Player } = $props();
+	// The video is a recording of the app, made by `npm run video`. chapters.json comes with it.
+	const duration = data.duration;
+	const chapters = data.chapters.map((c, i) => ({
+		label: c.label,
+		t: c.t,
+		end: data.chapters[i + 1]?.t ?? duration
+	}));
+	const sources = { light: asset('demo/light.mp4'), dark: asset('demo/dark.mp4') };
 
-	const chapters = CHAPTERS.map((c, i) => ({ ...c, end: CHAPTERS[i + 1]?.t ?? DURATION }));
+	let video = $state<HTMLVideoElement>();
+	/** Set after hydration, so a visitor downloads only the video for their theme. */
+	let ready = $state(false);
+	let visible = $state(false);
+	/** False once the visitor pauses. */
+	let wanted = $state(true);
+	/** True once the visitor starts or seeks the video themselves. */
+	let touched = $state(false);
+	let playing = $state(false);
+	let t = $state(0);
+
+	const src = $derived(ready ? sources[theme.current] : undefined);
+	const run = $derived(visible && wanted && (touched || !reducedMotion.current));
+
+	$effect(() => {
+		ready = true;
+	});
+
+	$effect(() => {
+		if (!video || !src) return;
+		if (run) video.play().catch(() => (playing = false));
+		else video.pause();
+	});
+
+	// Follow the playhead every frame while it moves, so the chapter bars fill smoothly.
+	$effect(() => {
+		if (!playing || !video) return;
+		const v = video;
+		return onFrame(() => {
+			// Right after a theme switch the new source has no metadata yet and reads 0; keep
+			// the old time so it can resume there.
+			if (v.readyState > 0) t = v.currentTime * 1000;
+		});
+	});
+
+	const observe: Attachment<HTMLElement> = (node) => watchVisibility(node, (v) => (visible = v));
+
+	function toggle() {
+		touched = true;
+		wanted = !playing;
+	}
+
+	function seek(ms: number) {
+		touched = true;
+		wanted = true;
+		t = ms;
+		if (video) video.currentTime = ms / 1000;
+	}
 </script>
 
 <div class="showcase">
-	<div class="frame" {@attach player.observe}>
-		<div
-			class="stage"
-			role="img"
-			aria-label="Demo: drawing an onboarding flow with hand-drawn boxes and arrows, leaving a sticky note, resizing a button and rounding its corners, an agent adding a Trail list screen, and exporting the page as a PNG."
-			style:--width="{STAGE.w}px"
-		>
-			<Scene t={player.time} />
-		</div>
-		{#if !player.sound}
-			<button type="button" class="listen glass" onclick={() => player.playWithSound()}>
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.2v9.6L12.8 8z" /></svg>
-				Play with sound
-			</button>
-		{/if}
+	<div class="frame" {@attach observe}>
+		<!-- Until the video plays, a still of how it ends. Inline, so the URL resolves against the
+		     page; the browser skips the background of the one that is hidden. -->
+		<div class="poster light" style:background-image="url({asset('demo/light.webp')})"></div>
+		<div class="poster dark" style:background-image="url({asset('demo/dark.webp')})"></div>
+		<video
+			bind:this={video}
+			{src}
+			muted
+			loop
+			playsinline
+			preload="none"
+			disablepictureinpicture
+			aria-label="Sharpener demo: sketching a portfolio home page with the pencil, leaving a sticky note, designing the page with a frame, a big wordmark and project images, asking Claude Code to build the Projects page in the same style, and exporting the page as a PNG."
+			onplay={() => (playing = true)}
+			onpause={() => (playing = false)}
+			onloadedmetadata={() => {
+				// A theme switch swaps the source; carry on from the same moment.
+				if (video && t > 0) video.currentTime = t / 1000;
+			}}
+		></video>
 	</div>
 
 	<div class="controls">
-		<button type="button" class="icon" aria-label={player.paused ? 'Play' : 'Pause'} onclick={() => player.toggle()}>
-			{#if player.paused}
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>
-			{:else}
+		<button type="button" class="icon" aria-label={playing ? 'Pause' : 'Play'} onclick={toggle}>
+			{#if playing}
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z" /></svg>
+			{:else}
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>
 			{/if}
 		</button>
-		<button type="button" class="icon" aria-label="Replay" onclick={() => player.replay()}>
+		<button type="button" class="icon" aria-label="Replay" onclick={() => seek(0)}>
 			<svg viewBox="0 0 16 16" aria-hidden="true" class="stroke">
 				<path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" />
 				<path d="M3 2.6v2.6h2.6" />
 			</svg>
 		</button>
-		<button
-			type="button"
-			class="sound"
-			aria-pressed={player.sound}
-			aria-label={player.sound ? 'Mute sound' : 'Turn on sound'}
-			onclick={() => player.toggleSound()}
-		>
-			<svg viewBox="0 0 16 16" aria-hidden="true" class="stroke">
-				<path d="M2.5 6h2.2L8 3.3v9.4L4.7 10H2.5z" class="fill" />
-				{#if player.sound}
-					<path d="M10.5 5.6a3.4 3.4 0 0 1 0 4.8M12.3 3.9a5.8 5.8 0 0 1 0 8.2" />
-				{:else}
-					<path d="M10.6 6.1l3.4 3.8M14 6.1l-3.4 3.8" />
-				{/if}
-			</svg>
-			Sound
-		</button>
 		<ol class="chapters">
 			{#each chapters as c, i (c.label)}
-				{@const p = span(player.time, c.t, c.end)}
+				{@const p = span(t, c.t, c.end)}
 				<li style:flex-grow={c.end - c.t}>
 					<button
 						type="button"
 						class={{ active: p > 0 && p < 1 }}
 						aria-label="Chapter {i + 1}: {c.label}"
-						onclick={() => player.seek(c.t)}
+						onclick={() => seek(c.t)}
 					>
 						<span class="track"><span class="fill" style:transform="scaleX({p})"></span></span>
 						<span class="label"><span class="num">{i + 1}</span>{c.label}</span>
@@ -87,69 +133,48 @@
 		width: 100%;
 	}
 
-	.glass {
-		background: rgba(18, 18, 24, 0.42);
-		backdrop-filter: blur(14px) saturate(190%) brightness(106%);
-		box-shadow:
-			inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
-			inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
-			0 10px 28px -8px rgba(0, 0, 0, 0.5);
-	}
-
+	/* The recording is the whole app window, traffic lights included. */
 	.frame {
 		position: relative;
 		width: 100%;
 		max-width: 1200px;
-		aspect-ratio: 5 / 3;
+		aspect-ratio: 16 / 10;
 		overflow: hidden;
-		container-type: inline-size;
-		border-radius: 16px;
-		background: #0b0d18;
+		border-radius: 12px;
+		background: #1e1e1e;
 		box-shadow:
 			0 0 0 1px rgba(255, 255, 255, 0.09),
 			0 40px 120px -20px rgba(0, 0, 0, 0.8);
 	}
 
 	:global(:root[data-theme='light']) .frame {
+		background: #f5f5f7;
 		box-shadow:
 			0 0 0 1px rgba(0, 0, 0, 0.08),
 			0 40px 100px -24px rgba(0, 0, 0, 0.35);
 	}
 
-	.stage {
+	.poster {
 		position: absolute;
-		top: 0;
-		left: 0;
-		transform-origin: 0 0;
-		/* tan(atan2(a, b)) is a / b. It fits the scene in CSS, before and without any script. */
-		transform: scale(tan(atan2(100cqw, var(--width))));
+		inset: 0;
+		background: center / cover no-repeat;
 	}
 
-	.listen {
-		position: absolute;
-		right: 20px;
-		bottom: 20px;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		height: 44px;
-		padding: 0 20px 0 16px;
-		border: 0;
-		border-radius: 999px;
-		color: #f4f4f5;
-		font: 600 15px var(--sans);
-		cursor: pointer;
-		transition: scale 0.2s;
+	.poster.light,
+	:global(:root[data-theme='light']) .poster.dark {
+		display: none;
 	}
 
-	.listen:hover {
-		scale: 1.04;
+	:global(:root[data-theme='light']) .poster.light {
+		display: block;
 	}
 
-	.listen svg {
-		width: 15px;
-		height: 15px;
-		fill: currentColor;
+	video {
+		position: relative;
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
 	}
 
 	.controls {
@@ -160,38 +185,22 @@
 		max-width: 1200px;
 	}
 
-	.icon,
-	.sound {
+	.icon {
 		display: flex;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		width: 30px;
 		height: 30px;
 		border: 0;
 		border-radius: 999px;
 		background: color-mix(in srgb, var(--fg) 7%, transparent);
 		color: var(--fg);
-		font: 500 13px var(--sans);
 		cursor: pointer;
 		transition: background 0.15s;
 	}
 
-	.icon {
-		width: 30px;
-	}
-
-	.sound {
-		padding: 0 12px 0 10px;
-		color: var(--muted);
-	}
-
-	.sound[aria-pressed='true'] {
-		color: var(--fg);
-	}
-
-	.icon:hover,
-	.sound:hover {
+	.icon:hover {
 		background: color-mix(in srgb, var(--fg) 12%, transparent);
 	}
 
@@ -207,10 +216,6 @@
 		stroke-width: 1.5;
 		stroke-linecap: round;
 		stroke-linejoin: round;
-	}
-
-	.controls svg .fill {
-		fill: currentColor;
 	}
 
 	.chapters {
@@ -275,22 +280,8 @@
 	}
 
 	@media (max-width: 640px) {
-		.listen {
-			top: 8px;
-			right: 8px;
-			bottom: auto;
-			gap: 6px;
-			height: 28px;
-			padding: 0 11px 0 9px;
-			font-size: 12px;
-		}
-
 		.label {
 			display: none;
-		}
-
-		.chapters button {
-			padding-top: 13px;
 		}
 	}
 </style>

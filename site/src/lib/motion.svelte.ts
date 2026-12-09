@@ -7,7 +7,7 @@ import { onFrame } from './frame.js';
 export const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)', false);
 
 /** Reports whether at least `threshold` of the element is on screen in a visible tab. */
-function watchVisibility(node: Element, onChange: (visible: boolean) => void, threshold = 0.35) {
+export function watchVisibility(node: Element, onChange: (visible: boolean) => void, threshold = 0.35) {
 	let intersecting = false;
 	const update = () => onChange(intersecting && !document.hidden);
 	const observer = new IntersectionObserver(

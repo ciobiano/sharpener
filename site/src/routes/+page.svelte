@@ -10,8 +10,6 @@
 	import PenCard from '#lib/cards/PenCard.svelte';
 	import StickiesCard from '#lib/cards/StickiesCard.svelte';
 	import Showcase from '#lib/demo/Showcase.svelte';
-	import { Player } from '#lib/demo/player.svelte.js';
-	import { play } from '#lib/demo/sound.js';
 	import { reveal } from '#lib/motion.svelte.js';
 	import { theme } from '#lib/theme.svelte.js';
 	import {
@@ -29,13 +27,6 @@
 	} from '#lib/site.js';
 
 	const url = `${SITE_URL}/`;
-
-	const player = new Player();
-
-	function toggleTheme() {
-		theme.toggle();
-		if (player.sound) play('switch');
-	}
 
 	const sections = [
 		{
@@ -167,7 +158,7 @@
 				class="theme"
 				aria-label="Light mode"
 				aria-pressed={theme.current === 'light'}
-				onclick={toggleTheme}
+				onclick={() => theme.toggle()}
 			>
 				<svg class="moon" viewBox="0 0 16 16" aria-hidden="true">
 					<path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z" />
@@ -199,7 +190,7 @@
 	</header>
 
 	<section class="showcase" aria-label="Demo">
-		<Showcase {player} />
+		<Showcase />
 	</section>
 
 	<div id="features">

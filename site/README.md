@@ -31,9 +31,9 @@ npm run preview   # serves the build, including /download
 ## Copy and version
 
 - Headline, features, shortcuts, install section and footer: `src/routes/+page.svelte`
-- The demo under the hero: `src/lib/demo/`. `script.ts` holds its timeline, chapters, captions
-  and sound cues; `Scene.svelte` lays out the desktop and the app window, and `board.ts` the
-  canvas. The page draws it live in HTML and SVG, with hand-drawn shapes from rough.js.
+- The demo under the hero: a recording of the app in `static/demo/`, played by
+  `src/lib/demo/Showcase.svelte`. Its storyboard is
+  `scripts/screenshots/src/bin/demo/script.rs`; see Video below.
 - The feature cards: `src/lib/cards/`, one looping animation per card.
 - Version, name, title, description and URLs: `src/lib/site.ts`. Bump `VERSION` when a release ships.
 - `static/robots.txt` and `static/sitemap.xml` repeat the site URL; update them if `SITE_URL` changes.
@@ -60,6 +60,25 @@ backgrounds and `icon-small.svg`, a simpler version with a wider cut, for favico
 `glyph.svg` is a single-color version. `src/lib/Logo.svelte` draws the mark inline with the light or
 dark colors to match the page theme. The favicons come from `icon-small.svg`, because its light
 tile keeps the mark visible on dark tab bars.
+
+## Video
+
+```sh
+npm run video    # records the hero demo with the app, in light and dark
+```
+
+`npm run video` runs the `demo` binary in `scripts/screenshots`. It opens a project in the app
+library, drives the real interface with scripted pointer and key events, has an agent work
+through the app's MCP tools, and encodes each frame with AVFoundation, so it needs a Mac. The
+script, `src/bin/demo/script.rs`, sketches the home page of a portfolio site, adds a sticky note,
+designs the page with the kainé portfolio images in `scripts/screenshots/assets/kaine/`, asks
+Claude Code for a Projects page and exports the frame. The command writes `static/demo/light.mp4`
+and `dark.mp4`, a WebP poster for each, and `src/lib/demo/chapters.json`, the chapter start times
+the player shows. The page loads only the video for the current theme. Rerun it when the app's
+look changes.
+
+`demo --probe OUT` renders a few states and prints every control the accessibility tree reports,
+with its position, which helps when a script step can't find a button.
 
 ## Deploy
 
