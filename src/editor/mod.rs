@@ -263,6 +263,7 @@ pub struct Editor {
     pub pointer: V2,
     pub ink_width: f64,
     pub ink_smoothing: f64,
+    /// Pencil color. The default, `Color::INK`, draws light on a dark canvas.
     pub ink_color: Color,
     pub snapping: bool,
     /// Whether frames draw their layout guides on the canvas (View menu).
