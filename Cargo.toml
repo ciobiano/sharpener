@@ -3,8 +3,9 @@ name = "sketch-rs"
 version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
-description = "A native infinite-canvas app for planning, working and sketching"
+description = "Sharpener, a native infinite-canvas app for planning, working and sketching"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/ciobiano/sharpener"
 
 [lib]
 name = "sketch_rs"

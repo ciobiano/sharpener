@@ -1,7 +1,8 @@
 # Third-party code and assets
 
-Sketch is MIT OR Apache-2.0. It ports a few algorithms from MIT-licensed projects (listed
-below with their copyright notices and license text) and bundles the Inter font (SIL OFL 1.1,
+Sharpener, a fork of [Sketch](https://github.com/michaelshimeles/sketch), is MIT OR
+Apache-2.0. It ports a few algorithms from MIT-licensed projects (listed below with their
+copyright notices and license text) and bundles the Inter font (SIL OFL 1.1,
 `assets/fonts/OFL.txt`). Figma and Paper are proprietary: only their *behavior* was studied
 (`analysis/FIGMA_NOTES.md`, `analysis/PAPER_ARCHITECTURE.md`), and no code, shaders, icons or
 assets from them are used.

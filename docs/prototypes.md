@@ -24,6 +24,6 @@ A click can navigate to a frame or change state. To change an existing frame lin
 
 ## When Play shows the canvas
 
-Check that you're on the page containing the prototype and that the starting frame is visible and has a nonzero size. Sketch tries the designated starting frame, the selected frame, then other playable frames on the current page. If none can play, the toolbar opens the regular canvas preview.
+Check that you're on the page containing the prototype and that the starting frame is visible and has a nonzero size. Sharpener tries the designated starting frame, the selected frame, then other playable frames on the current page. If none can play, the toolbar opens the regular canvas preview.
 
 Playback leaves your authored states and design edits intact. To change the flow, exit the preview and edit it in **Style → Prototype**.
