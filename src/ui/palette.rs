@@ -94,7 +94,7 @@ pub fn entries(ed: &Editor, st: &UiState) -> Vec<Entry> {
             cmd: Command::Run(a),
         });
     }
-    for t in Tool::ALL {
+    for t in Tool::ALL.into_iter().filter(|tool| *tool != Tool::Generate) {
         let label = format!("{} tool", t.label());
         if seen.insert(label.clone()) {
             out.push(Entry {
@@ -204,6 +204,7 @@ pub fn draw(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, canvas: egui
         return;
     }
     let results = search(ed, st, &st.palette.query.clone());
+    let results = &results[..results.len().min(60)];
     let n = results.len();
     let (up, down, enter, esc) = ctx.input(|i| {
         (
@@ -260,7 +261,7 @@ pub fn draw(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, canvas: egui
                     egui::ScrollArea::vertical()
                         .max_height(340.0)
                         .show(ui, |ui| {
-                            for (i, e) in results.iter().enumerate().take(60) {
+                            for (i, e) in results.iter().enumerate() {
                                 let sel = i == st.palette.selected;
                                 let (row, resp) = ui.allocate_exact_size(
                                     egui::vec2(ui.available_width(), 26.0),

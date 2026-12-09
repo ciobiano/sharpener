@@ -137,7 +137,6 @@ fn bindings() -> Vec<(Key, Chord, Action, &'static str)> {
         (Char('s'), PLAIN, A::Tool(Tool::Sticky), "Sticky note"),
         (Char('k'), PLAIN, A::Tool(Tool::Laser), "Laser pointer"),
         (Char('c'), PLAIN, A::Tool(Tool::Comment), "Comment"),
-        (Char('g'), PLAIN, A::Tool(Tool::Generate), "Generate image"),
         (Char('1'), PLAIN, A::Tool(Tool::Select), "Move tool"),
         (Char('2'), PLAIN, A::Tool(Tool::Rect), "Rectangle tool"),
         (Char('3'), PLAIN, A::Tool(Tool::Diamond), "Diamond tool"),
@@ -628,6 +627,7 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
             "Tools",
             super::Tool::ALL
                 .iter()
+                .filter(|&&tool| tool != Tool::Generate)
                 .map(|t| I(t.label(), A::Tool(*t)))
                 .collect(),
         ),

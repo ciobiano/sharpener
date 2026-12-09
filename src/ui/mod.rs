@@ -27,6 +27,7 @@ pub struct UiState {
     pub show_grid_off: bool,
     /// Export settings (inspector Export section).
     pub export: crate::io::export::Spec,
+    pub reveal_export: bool,
     /// Video recording (Style panel Video section).
     pub video: crate::io::video::VideoUi,
     /// The window has native chrome: a system menu bar (so no egui menu) and traffic lights

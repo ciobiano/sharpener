@@ -583,7 +583,7 @@ fn left_header(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     ui.add_space(theme::SECTION_GAP);
 }
 
-fn start_preview(ed: &mut Editor, st: &mut UiState) {
+fn preview_start_frame(ed: &Editor) -> Option<crate::model::NodeId> {
     let selected = ed
         .selection
         .first()
@@ -594,10 +594,14 @@ fn start_preview(ed: &mut Editor, st: &mut UiState) {
             .and_then(|node| node.prototype.as_ref())
             .is_some_and(|flow| flow.flow_start)
     });
-    st.player = designated
+    designated
         .chain(selected)
         .chain(ed.doc.root.iter().copied())
-        .find_map(|id| super::prototype::Player::new(&ed.doc, id));
+        .find(|&id| super::prototype::Player::can_start(&ed.doc, id))
+}
+
+fn start_preview(ed: &mut Editor, st: &mut UiState, start: Option<crate::model::NodeId>) {
+    st.player = start.and_then(|id| super::prototype::Player::new(&ed.doc, id));
     if st.player.is_some() {
         st.preview = true;
         return;
@@ -756,6 +760,7 @@ pub(super) fn search_field(ui: &mut Ui, query: &mut String, hint: &str) {
 
 fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     let mut tab = st.workspace.right_tab as usize;
+    let preview = preview_start_frame(ed);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         ui.scope(|ui| {
@@ -770,10 +775,15 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let share = ui.add(
-                button_with_icon(ui, Icon::Share, RichText::new("Share"))
+                button_with_icon(ui, Icon::Share, RichText::new("Export & Copy"))
                     .min_size(vec2(0.0, CONTROL_H)),
             );
             egui::Popup::menu(&share).show(|ui| {
+                if ui.button("Export settings…").clicked() {
+                    tab = RightTab::Style as usize;
+                    st.reveal_export = true;
+                    ui.close();
+                }
                 super::menu_item(ui, ed, "Save a copy…", Action::SaveAs);
                 super::menu_item(ui, ed, "Copy as PNG", Action::CopyAsPng);
                 super::menu_item(ui, ed, "Copy as SVG", Action::CopyAsSvg);
@@ -785,8 +795,13 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                     ui.close();
                 }
             });
-            if icon_control(ui, Icon::Play, "Preview", false, false, st.reduced_motion).clicked() {
-                start_preview(ed, st);
+            let label = if preview.is_some() {
+                "Play prototype"
+            } else {
+                "Preview canvas"
+            };
+            if icon_control(ui, Icon::Play, label, false, false, st.reduced_motion).clicked() {
+                start_preview(ed, st, preview);
                 ui.ctx().request_repaint();
             }
         });
@@ -1103,6 +1118,21 @@ fn icon_control(
 }
 
 fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced: bool) {
+    if tool == Tool::Generate {
+        if icon_control(
+            ui,
+            Icon::Image,
+            "Place Image (9) · Image generation unavailable",
+            false,
+            framed,
+            reduced,
+        )
+        .clicked()
+        {
+            ed.run(Action::PlaceImage);
+        }
+        return;
+    }
     let label = format!("{} ({})", tool.label(), tool.shortcut());
     if icon_control(
         ui,
@@ -1119,6 +1149,10 @@ fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced:
 }
 
 fn tool_menu_item(ui: &mut Ui, ed: &mut Editor, tool: Tool) {
+    if tool == Tool::Generate {
+        super::menu_item(ui, ed, "Place Image…", Action::PlaceImage);
+        return;
+    }
     let action = Action::Tool(tool);
     if ui
         .add(
