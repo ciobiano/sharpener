@@ -43,7 +43,7 @@ impl std::fmt::Display for FileError {
         match self {
             FileError::Io(e) => write!(f, "I/O error: {e}"),
             FileError::Json(e) => write!(f, "malformed file: {e}"),
-            FileError::NotSketchRs => write!(f, "not a Sketch document"),
+            FileError::NotSketchRs => write!(f, "not a Sharpener document"),
             FileError::UnsupportedVersion(v) => {
                 write!(
                     f,

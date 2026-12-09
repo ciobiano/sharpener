@@ -1420,7 +1420,7 @@ fn send_pending(ed: &mut Editor) -> Result<usize, String> {
     if ed.comments.connected_agents.is_empty() {
         return Err(
             "No agent is listening, so the comments are still waiting. Start your \
-                    agent with the Sketch channel, or ask it to check the Sketch comments."
+                    agent with the sketch channel, or ask it to check the Sharpener comments."
                 .into(),
         );
     }

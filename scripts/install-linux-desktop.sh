@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the Sketch desktop entry and app icon into the user's home, so the launcher and the
+# Installs the Sharpener desktop entry and app icon into the user's home, so the launcher and the
 # task manager show the app with its icon. The window's app id is "sketch-rs", which is what ties
 # it to the entry, so the icon shows for any build of the app.
 #

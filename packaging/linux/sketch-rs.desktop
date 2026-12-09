@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Sketch
+Name=Sharpener
 GenericName=Infinite Canvas
 Comment=A native infinite-canvas app for planning, working and sketching
 Exec=sketch-rs %f
