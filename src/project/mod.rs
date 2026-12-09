@@ -145,35 +145,6 @@ impl Store {
         )
     }
 
-    pub(crate) fn recent_projects(&self) -> std::io::Result<Vec<String>> {
-        match std::fs::read(self.root.join(".recent-projects.json")) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(crate) fn record_project_open(&self, id: &str) -> std::io::Result<()> {
-        let mut recent = self.recent_projects()?;
-        recent.retain(|previous| previous != id);
-        recent.insert(0, id.to_owned());
-        recent.truncate(10);
-        self.save_recent_projects(&recent)
-    }
-
-    pub(crate) fn remove_recent_project(&self, id: &str) -> std::io::Result<()> {
-        let mut recent = self.recent_projects()?;
-        recent.retain(|previous| previous != id);
-        self.save_recent_projects(&recent)
-    }
-
-    fn save_recent_projects(&self, recent: &[String]) -> std::io::Result<()> {
-        crate::io::atomic::write(
-            &self.root.join(".recent-projects.json"),
-            &serde_json::to_vec(recent)?,
-        )
-    }
-
     pub fn home_pins(&self) -> std::io::Result<Vec<String>> {
         match std::fs::read(self.root.join(".home-pins.json")) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
@@ -568,25 +539,6 @@ mod tests {
         assert!(pages[1].doc.nodes.is_empty());
         assert_eq!(pages[1].name, "Ghost");
         std::fs::remove_dir_all(&s.root).ok();
-    }
-
-    #[test]
-    fn recents_keep_ten_distinct_projects_in_open_order() {
-        let store = temp_store();
-        assert!(store.recent_projects().unwrap().is_empty());
-        for id in 0..12 {
-            store.record_project_open(&id.to_string()).unwrap();
-        }
-        let expected: Vec<_> = (2..12).rev().map(|id| id.to_string()).collect();
-        assert_eq!(store.recent_projects().unwrap(), expected);
-        store.record_project_open("4").unwrap();
-        let recent = store.recent_projects().unwrap();
-        assert_eq!(&recent[..3], ["4", "11", "10"]);
-        assert_eq!(recent.len(), 10);
-        assert_eq!(recent.iter().filter(|id| *id == "4").count(), 1);
-        store.remove_recent_project("4").unwrap();
-        assert!(!store.recent_projects().unwrap().iter().any(|id| id == "4"));
-        std::fs::remove_dir_all(&store.root).ok();
     }
 
     #[test]

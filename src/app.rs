@@ -128,7 +128,6 @@ impl App {
                     app.show_home();
                 } else {
                     app.st.project_name = app.session.project_name();
-                    app.record_project_open();
                 }
             }
             Start::Scratch(ed) => app.ed = *ed,
@@ -249,14 +248,6 @@ impl App {
         due
     }
 
-    fn record_project_open(&self) {
-        if let Some(project) = &self.session.project
-            && let Err(error) = self.session.store.record_project_open(&project.manifest.id)
-        {
-            log::warn!("Could not update recent projects: {error}");
-        }
-    }
-
     fn show_home(&mut self) {
         let mut hv = self.st.home.take().unwrap_or_default();
         hv.refresh(&self.session.store, crate::project::now_ms());
@@ -285,7 +276,6 @@ impl App {
             Ok(()) => {
                 self.st.home = None;
                 self.st.project_name = self.session.project_name();
-                self.record_project_open();
                 self.st.save_state.clear();
                 self.ed.status.clear();
             }
@@ -301,7 +291,6 @@ impl App {
             Ok(()) => {
                 self.st.home = None;
                 self.st.project_name = self.session.project_name();
-                self.record_project_open();
                 self.st.save_state.clear();
             }
             Err(e) => self.error(format!("Could not create a project: {e}")),
@@ -426,25 +415,18 @@ impl App {
                         }
                     })
                     .map_err(|e| e.to_string()),
-                HomeAction::MoveProject(id, folder) => (|| {
-                    if folder.is_none() {
-                        store
-                            .remove_recent_project(&id)
-                            .map_err(|e| e.to_string())?;
-                    }
-                    store
-                        .update_home_organization(|home| {
-                            let location = folder.map_or(
-                                crate::project::HomeLocation::Draft,
-                                crate::project::HomeLocation::Folder,
-                            );
-                            if location == crate::project::HomeLocation::Draft {
-                                home.resources.remove(&id);
-                            }
-                            home.locations.insert(id, location);
-                        })
-                        .map_err(|e| e.to_string())
-                })(),
+                HomeAction::MoveProject(id, folder) => store
+                    .update_home_organization(|home| {
+                        let location = folder.map_or(
+                            crate::project::HomeLocation::Draft,
+                            crate::project::HomeLocation::Folder,
+                        );
+                        if location == crate::project::HomeLocation::Draft {
+                            home.resources.remove(&id);
+                        }
+                        home.locations.insert(id, location);
+                    })
+                    .map_err(|e| e.to_string()),
                 HomeAction::ToggleResource(id) => store
                     .update_home_organization(|home| {
                         if !home.resources.remove(&id) {
@@ -778,8 +760,13 @@ impl App {
                 AppRequest::RenameProject(name) => {
                     if let Some(project) = &mut self.session.project {
                         let old_name = std::mem::replace(&mut project.manifest.name, name);
+                        let old_modified = std::mem::replace(
+                            &mut project.manifest.modified,
+                            crate::project::now_ms(),
+                        );
                         if let Err(error) = project.write_manifest() {
                             project.manifest.name = old_name;
+                            project.manifest.modified = old_modified;
                             self.error(format!("Could not rename project: {error}"));
                         } else {
                             self.st.project_name = project.manifest.name.clone();
@@ -1746,7 +1733,6 @@ impl crate::mcp::exec::Host for App {
             .map_err(|e| format!("could not open {}: {e}", dir.display()))?;
         self.st.home = None;
         self.st.project_name = self.session.project_name();
-        self.record_project_open();
         self.st.save_state.clear();
         self.ed.status.clear();
         Ok(())
@@ -1840,11 +1826,7 @@ impl Windows {
         if let Start::Project(dir) = &start
             && let Some((id, tab_id)) = self.project_window(dir)
         {
-            if self.windows[&id].tab_id == tab_id {
-                self.windows[&id].record_project_open();
-            } else {
-                self.select_tab(id, tab_id);
-            }
+            self.select_tab(id, tab_id);
             if let Some(gfx) = &self.windows[&id].gfx {
                 gfx.window.focus_window();
             }
@@ -1900,7 +1882,6 @@ impl Windows {
         if let Some(home) = &mut tab.st.home {
             home.refresh(&tab.session.store, crate::project::now_ms());
         }
-        tab.record_project_open();
         tabs.push(std::mem::replace(current, tab));
     }
 

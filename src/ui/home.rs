@@ -60,7 +60,6 @@ pub struct HomeView {
     pub actions: Vec<HomeAction>,
     /// "Now" for relative timestamps (unix ms); fixed in screenshots.
     pub now_ms: u64,
-    recent_projects: Vec<String>,
     search: String,
     sort_by_name: bool,
     thumbs: HashMap<PathBuf, (Option<SystemTime>, egui::TextureHandle)>,
@@ -74,7 +73,6 @@ impl HomeView {
     pub fn refresh(&mut self, store: &crate::project::Store, now_ms: u64) {
         self.entries = store.list();
         self.organization = store.home_organization().unwrap_or_default();
-        self.recent_projects = store.recent_projects().unwrap_or_default();
         self.trash = store.list_trash();
         self.now_ms = now_ms;
     }
@@ -263,7 +261,7 @@ pub fn draw(
                                 );
                             });
                             if hv.section == HomeSection::Recents {
-                                ui.label("Last opened");
+                                ui.label("Last modified");
                             } else {
                                 let sort = if hv.sort_by_name {
                                     "Name"
@@ -410,6 +408,15 @@ fn create_button(ui: &mut Ui, label: &str) -> egui::Response {
     button.response
 }
 
+fn project_candidates(entries: &[Entry], section: HomeSection) -> &[Entry] {
+    // The store returns active projects sorted by most recent modification.
+    if section == HomeSection::Recents {
+        &entries[..entries.len().min(10)]
+    } else {
+        entries
+    }
+}
+
 fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
     let p = theme::pal(ui);
     if hv.entries.is_empty() && hv.section == HomeSection::Recents {
@@ -429,15 +436,13 @@ fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
         return;
     }
     let query = hv.search.trim().to_lowercase();
-    let mut entries: Vec<_> = hv
-        .entries
-        .iter()
+    let candidates = project_candidates(&hv.entries, hv.section);
+    let mut entries: Vec<_> = candidates.iter()
         .filter(|e| {
             let id = &e.manifest.id;
             let location = hv.organization.locations.get(id);
             let in_section = match hv.section {
-                HomeSection::Recents => hv.recent_projects.contains(id),
-                HomeSection::Drafts => !hv.recent_projects.contains(id),
+                HomeSection::Recents | HomeSection::Drafts => true,
                 HomeSection::Folders => matches!(location, Some(HomeLocation::Folder(name)) if Some(name) == hv.folder.as_ref()),
                 HomeSection::Resources => hv.organization.resources.contains(id) && location != Some(&HomeLocation::Draft),
                 HomeSection::Trash => false,
@@ -448,7 +453,7 @@ fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
         .collect();
     if entries.is_empty() {
         if query.is_empty() && hv.section == HomeSection::Recents {
-            ui.label("No recently opened projects");
+            ui.label("No recently modified projects");
             if ui.button("Open Drafts").clicked() {
                 hv.section = HomeSection::Drafts;
                 hv.search.clear();
@@ -466,13 +471,7 @@ fn recents_grid(ui: &mut Ui, hv: &mut HomeView) {
         });
         return;
     }
-    if hv.section == HomeSection::Recents {
-        entries.sort_by_key(|e| {
-            hv.recent_projects
-                .iter()
-                .position(|id| id == &e.manifest.id)
-        });
-    } else if hv.sort_by_name {
+    if hv.section != HomeSection::Recents && hv.sort_by_name {
         entries.sort_by_cached_key(|e| e.manifest.name.to_lowercase());
     }
     project_grid(ui, hv, &entries);
@@ -732,6 +731,31 @@ fn trash_grid(ui: &mut Ui, hv: &mut HomeView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recents_are_a_subset_of_drafts_ordered_by_modification() {
+        let root =
+            std::env::temp_dir().join(format!("sharpener-drafts-{:016x}", fastrand::u64(..)));
+        let store = crate::project::Store::open(&root).unwrap();
+        for index in 0..12 {
+            let (mut project, _) = store.create(&format!("Project {index:02}")).unwrap();
+            project.manifest.modified = index;
+            project.write_manifest().unwrap();
+        }
+        let entries = store.list();
+        let recents = project_candidates(&entries, HomeSection::Recents);
+        let drafts = project_candidates(&entries, HomeSection::Drafts);
+        assert_eq!(drafts.len(), 12);
+        assert_eq!(recents.len(), 10);
+        assert_eq!(recents[0].manifest.name, "Project 11");
+        assert_eq!(recents[9].manifest.name, "Project 02");
+        assert!(
+            recents
+                .iter()
+                .all(|recent| drafts.iter().any(|draft| draft.dir == recent.dir))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn relative_times() {

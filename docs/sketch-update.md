@@ -1,6 +1,6 @@
 # Sharpener workspace update
 
-Sharpener opens to the Dashboard, where you can find recent projects, drafts, folders, resources, and Trash. Recents shows the last 10 projects you opened, newest first. Find the rest in Drafts. Project cards show a preview of the design. Open a project to return to the canvas, or use the Dashboard button in the window bar to browse again.
+Sharpener opens to the Dashboard, where you can find recent projects, drafts, folders, resources, and Trash. Recents shows up to 10 projects by last modification, newest first. Drafts lists every active project, including those shown in Recents. Project cards show a preview of the design. Open a project to return to the canvas, or use the Dashboard button in the window bar to browse again.
 
 ## Start here
 

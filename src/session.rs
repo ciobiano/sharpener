@@ -231,6 +231,25 @@ mod tests {
     }
 
     #[test]
+    fn opening_and_closing_does_not_change_last_modified() {
+        let store = store();
+        let (mut project, _) = store.create("Recents").unwrap();
+        project.manifest.modified = 1;
+        project.write_manifest().unwrap();
+        let mut session = Session::new(store.clone());
+        let mut editor = Editor::default();
+        session.open(&mut editor, &project.dir).unwrap();
+        session.close(&mut editor).unwrap();
+        assert_eq!(Project::open(&project.dir).unwrap().manifest.modified, 1);
+
+        session.open(&mut editor, &project.dir).unwrap();
+        add_rect(&mut editor, 0.0);
+        session.save(&mut editor).unwrap();
+        assert!(Project::open(&project.dir).unwrap().manifest.modified > 1);
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
     fn autosave_after_delay_and_reload() {
         let s = store();
         let mut sess = Session::new(s.clone());
