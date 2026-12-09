@@ -1,6 +1,6 @@
-# Sketch site
+# Sharpener site
 
-The download page for [Sketch](https://github.com/michaelshimeles/sketch): one prerendered
+The download page for [Sharpener](https://github.com/ciobiano/sharpener): one prerendered
 SvelteKit page, built for Vercel. It self-hosts its font and loads no scripts
 from other sites.
 
@@ -12,9 +12,9 @@ Web Analytics on in the Vercel project's Analytics tab, or the script returns 40
 records nothing.
 
 `/download` is a Vercel function that answers with a 302 to
-`https://github.com/michaelshimeles/sketch/releases/latest/download/Sketch.dmg`, the
+`https://github.com/ciobiano/sharpener/releases/latest/download/Sharpener.dmg`, the
 universal app that `scripts/release-macos.sh` builds, so the button works once the newest
-published Sketch release includes `Sketch.dmg`.
+published Sharpener release includes `Sharpener.dmg`.
 
 ## Develop
 
@@ -43,24 +43,27 @@ npm run preview   # serves the build, including /download
 Everything in `static/` comes from two scripts:
 
 ```sh
-npm run shots    # renders scripts/screenshots/out/og.png with Sketch itself
+npm run shots    # renders scripts/screenshots/out/og.png with the app itself
 npm run images   # favicons, the touch icon and og.jpg into static/
 ```
 
-`npm run shots` builds `scripts/screenshots`, a small Rust program that links the Sketch library
-from the root of this repository. It builds the board through Sketch's MCP tools and renders it
+`npm run shots` builds `scripts/screenshots`, a small Rust program that links the app library
+from the root of this repository. It builds the board through the app's MCP tools and renders it
 with the app's own renderer in dark mode, at 2160 × 1350, framed for the part of the window the
 Open Graph card shows. Rerun it when the app's look changes. Its Cargo target directory defaults to
 `~/.cache/sketch-rs-site-shots`; set `CARGO_TARGET_DIR` to change it.
 
 `npm run images` needs Google Chrome to render the Open Graph card from
-`scripts/brand/og.html`; set `CHROME` to use another binary. The app icon is drawn in
-`scripts/brand/icon.svg`, and `icon-small.svg` is the simplified version for favicons and small
-sizes. The page inlines both through `src/lib/Logo.svelte`.
+`scripts/brand/og.html`; set `CHROME` to use another binary, such as Brave or Chromium. The app
+icon, the Cut mark, is drawn in `scripts/brand/icon.svg`, with `icon-dark.svg` for dark
+backgrounds and `icon-small.svg`, a simpler version with a wider cut, for favicons and small sizes.
+`glyph.svg` is a single-color version. `src/lib/Logo.svelte` draws the mark inline with the light or
+dark colors to match the page theme. The favicons come from `icon-small.svg`, because its light
+tile keeps the mark visible on dark tab bars.
 
 ## Deploy
 
-Import the paper-rs repository as a Vercel project and set its Root Directory to `site`; the
+Import this repository as a Vercel project and set its Root Directory to `site`; the
 framework preset is SvelteKit and needs no other settings. Vercel builds every push to the
 repository, including commits that only touch the app, unless the project has an Ignored Build
 Step.

@@ -1,6 +1,6 @@
 // Turns the brand SVGs and the app capture into the optimized files in static/.
 //
-//   npm run shots    renders scripts/screenshots/out/og.png with Sketch
+//   npm run shots    renders scripts/screenshots/out/og.png with the app
 //   npm run images   this script; the Open Graph card shows og.png
 
 import { execFileSync } from 'node:child_process';
@@ -29,12 +29,17 @@ const small = (size) => sharp(smallSvg, { density: (72 * size) / 64 * 4 }).resiz
 
 await copyFile(at('scripts', 'brand', 'icon-small.svg'), path.join(out, 'favicon.svg'));
 
-// iOS masks the corners itself, so the touch icon is the face edge to edge.
-const fullBleed = iconSvg
-	.toString()
-	.replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
-	.replace('rx="186"', 'rx="0"')
-	.replace(/<rect x="101"[^>]*\/>/, '');
+// iOS masks the corners itself, so the touch icon is the face edge to edge: crop to the tile,
+// square its corners and drop the edge stroke.
+const edit = (svg, from, to) => {
+	const next = svg.replace(from, to);
+	if (next === svg) throw new Error(`icon.svg no longer contains ${from}; update build-images.mjs`);
+	return next;
+};
+let fullBleed = iconSvg.toString();
+fullBleed = edit(fullBleed, 'viewBox="0 0 512 512"', 'viewBox="50 50 412 412"');
+fullBleed = edit(fullBleed, 'rx="93"', 'rx="0"');
+fullBleed = edit(fullBleed, /<rect x="50\.5"[^>]*\/>/, '');
 await sharp(Buffer.from(fullBleed), { density: 72 })
 	.resize(180)
 	.flatten({ background: '#ffffff' })
