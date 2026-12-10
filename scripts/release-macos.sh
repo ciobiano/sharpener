@@ -257,9 +257,22 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" "$appcast"
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
-finish
-# The release notes, if written, are in docs/releases/v<build>.md.
+# The release notes, if written, are in docs/releases/v<build>.md, wrapped at 100 columns like the
+# other docs. GitHub turns every line break in release notes into a visible one, so the copy
+# published goes out with each paragraph and list item on one line. Headings, blank lines, code
+# blocks and tables stay as they are.
 notes=docs/releases/v$build.md
 notes_flag=
-[ -f "$notes" ] && notes_flag=" --notes-file $notes"
+if [ -f "$notes" ]; then
+  awk '
+    function flush() { if (p != "") print p; p = "" }
+    /^```/ { flush(); code = !code; print; next }
+    code || /^$/ || /^#/ || /^\|/ { flush(); print; next }
+    /^([-*] |[0-9]+\. )/ { flush(); p = $0; next }
+    { sub(/^ +/, ""); p = (p == "" ? $0 : p " " $0) }
+    END { flush() }
+  ' "$notes" > "$work/release-notes.md"
+  notes_flag=" --notes-file $out/release-notes.md"
+fi
+finish
 echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\"$notes_flag $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"
