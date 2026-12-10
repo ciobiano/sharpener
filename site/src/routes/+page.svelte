@@ -231,8 +231,7 @@
 	<section id="install" class="section" aria-labelledby="install-title">
 		<div class="intro" {@attach reveal}>
 			<h2 id="install-title">Get Sharpener for Mac</h2>
-			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.
-				Version {VERSION} appears as Sketch when installed.</p>
+			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.</p>
 			{@render download()}
 			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
