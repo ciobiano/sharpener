@@ -73,8 +73,10 @@ cargo build --release
 
 ### macOS
 
-The download is a universal app for Apple Silicon and Intel on macOS 11 or later, signed and
-notarized. It checks for new releases once a day through [Sparkle](https://sparkle-project.org)
+The download is a universal app for Apple Silicon and Intel on macOS 11 or later. It isn't
+notarized yet, so macOS stops it the first time you open it. On macOS 15 or later, open System
+Settings › Privacy & Security and click Open Anyway next to the note about Sharpener. On earlier
+versions, Control-click Sharpener in Applications and choose Open. After that it opens normally. It checks for new releases once a day through [Sparkle](https://sparkle-project.org)
 and offers to install them; Sharpener › Check for Updates… checks at once. To build it yourself:
 
 ```sh
