@@ -15,6 +15,8 @@
 		ARCH,
 		DESCRIPTION,
 		JSON_LD,
+		LINUX_ARM64_URL,
+		LINUX_X86_64_URL,
 		MIN_MACOS,
 		NAME,
 		OG_IMAGE,
@@ -22,7 +24,9 @@
 		REPO_URL,
 		SITE_URL,
 		TITLE,
-		VERSION
+		VERSION,
+		WINDOWS_ARM64_URL,
+		WINDOWS_X64_URL
 	} from '#lib/site.js';
 
 	const url = `${SITE_URL}/`;
@@ -185,6 +189,7 @@
 		<div class="cta">
 			{@render download()}
 			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later</p>
+			<p class="meta"><a class="link" href="#windows-linux">Also for Windows and Linux</a></p>
 		</div>
 	</header>
 
@@ -236,6 +241,13 @@
 			<p class="first-open">Sharpener isn't notarized yet, so macOS stops it the first time you open it.
 				Open System Settings › Privacy & Security and click Open Anyway. On macOS 14 or earlier,
 				Control-click the app and choose Open. You only do this once.</p>
+			<p id="windows-linux" class="other">
+				Also for Windows (<a href={WINDOWS_X64_URL} aria-label="Windows x64">x64</a>,
+				<a href={WINDOWS_ARM64_URL} aria-label="Windows ARM64">ARM64</a>) and Linux
+				(<a href={LINUX_X86_64_URL} aria-label="Linux x86_64">x86_64</a>,
+				<a href={LINUX_ARM64_URL} aria-label="Linux ARM64">ARM64</a>). These builds don't update
+				themselves or export video. <a href={`${REPO_URL}#download`}>How to open them</a>
+			</p>
 			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
 	</section>
@@ -560,8 +572,22 @@
 		line-height: 20px;
 	}
 
-	.intro .first-open + p {
+	.intro .first-open + p,
+	.intro .other + p {
 		margin-top: 12px;
+	}
+
+	.intro .other {
+		margin-top: 16px;
+		font-size: 13px;
+		line-height: 20px;
+	}
+
+	.intro .other a {
+		color: var(--fg);
+		text-decoration: underline;
+		text-decoration-color: var(--muted);
+		text-underline-offset: 2px;
 	}
 
 	.shortcuts {
