@@ -70,7 +70,7 @@ jobs:
           key: ${{ matrix.suffix }}
 
       - name: Build
-        run: cargo build --release --locked --bin sketch-rs --bin sketch-rs-mcp
+        run: cargo build --release --locked --bin sharpener --bin sharpener-mcp
 
       - name: Name the package
         run: |
@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           mkdir "$PACKAGE"
-          cp target/release/sketch-rs.exe target/release/sketch-rs-mcp.exe "$PACKAGE/"
+          cp target/release/sharpener.exe target/release/sharpener-mcp.exe "$PACKAGE/"
           cp packaging/windows/README.txt LICENSE-MIT LICENSE-APACHE THIRD_PARTY.md "$PACKAGE/"
           pwsh -NoProfile -Command "Compress-Archive -Path '$PACKAGE' -DestinationPath '$PACKAGE.zip'"
           echo "ASSET=$PACKAGE.zip" >> "$GITHUB_ENV"
@@ -90,7 +90,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir -p "$PACKAGE/scripts" "$PACKAGE/packaging"
-          cp target/release/sketch-rs target/release/sketch-rs-mcp "$PACKAGE/"
+          cp target/release/sharpener target/release/sharpener-mcp "$PACKAGE/"
           cp scripts/install-linux-desktop.sh "$PACKAGE/scripts/"
           cp -R packaging/linux "$PACKAGE/packaging/"
           mv "$PACKAGE/packaging/linux/README.txt" "$PACKAGE/README.txt"
@@ -106,7 +106,7 @@ jobs:
       - name: Render the sample board
         run: |
           cd "$PACKAGE"
-          ./sketch-rs --screenshot "../screenshot-${{ matrix.suffix }}.png" --demo --size 1280x800
+          ./sharpener --screenshot "../screenshot-${{ matrix.suffix }}.png" --demo --size 1280x800
           ls -l "../screenshot-${{ matrix.suffix }}.png"
 
       - uses: actions/upload-artifact@v4

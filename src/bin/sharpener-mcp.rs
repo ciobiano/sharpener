@@ -1,11 +1,11 @@
-//! `sketch-rs-mcp`: MCP over stdio for clients that can't speak HTTP, relayed to the running
-//! Sketch app (`http://127.0.0.1:29980/mcp`, or `$SKETCH_RS_MCP_PORT`).
+//! `sharpener-mcp`: MCP over stdio for clients that can't speak HTTP, relayed to the running
+//! Sharpener app (`http://127.0.0.1:29980/mcp`, or `$SHARPENER_MCP_PORT`).
 //!
 //! The tool list is answered locally, so the agent sees every tool even before the app is
 //! started; calls are forwarded to the app and report a clear error while it isn't running.
 //! The connection is opened lazily and re-opened after the app restarts.
 
-#[path = "sketch-rs-mcp/channel.rs"]
+#[path = "sharpener-mcp/channel.rs"]
 mod channel;
 
 use rmcp::model::{
@@ -16,21 +16,21 @@ use rmcp::model::{
 use rmcp::service::{NotificationContext, RequestContext, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{ErrorData, RoleClient, RoleServer, ServerHandler, ServiceExt};
-use sketch_rs::mcp::{self, server};
+use sharpener::mcp::{self, server};
 use tokio::sync::Mutex;
 
 const USAGE: &str = "\
-sketch-rs-mcp: stdio MCP bridge to the running Sharpener app
+sharpener-mcp: stdio MCP bridge to the running Sharpener app
 
 USAGE:
-  sketch-rs-mcp           serve MCP on stdin/stdout (what agent harnesses run)
-  sketch-rs-mcp --claude-channel   also deliver new comment mentions to Claude Code
-  sketch-rs-mcp --deliver-mentions NAME -- PROGRAM [ARGS...]
+  sharpener-mcp           serve MCP on stdin/stdout (what agent harnesses run)
+  sharpener-mcp --claude-channel   also deliver new comment mentions to Claude Code
+  sharpener-mcp --deliver-mentions NAME -- PROGRAM [ARGS...]
                          send each new mention as JSON to the program on stdin
-  sketch-rs-mcp --url     print the HTTP endpoint it relays to
-  sketch-rs-mcp --help
+  sharpener-mcp --url     print the HTTP endpoint it relays to
+  sharpener-mcp --help
 
-The app serves MCP itself at http://127.0.0.1:29980/mcp; set SKETCH_RS_MCP_PORT to change
+The app serves MCP itself at http://127.0.0.1:29980/mcp; set SHARPENER_MCP_PORT to change
 the port (in both the app's and the bridge's environment).
 ";
 
@@ -77,7 +77,7 @@ impl Bridge {
             match res {
                 Ok(r) => return Ok(r),
                 Err(e) if attempt == 0 => {
-                    log::info!("sketch-rs-mcp: reconnecting after {e}");
+                    log::info!("sharpener-mcp: reconnecting after {e}");
                     *self.client.lock().await = None;
                 }
                 Err(e) => return Err(e.to_string()),
@@ -193,7 +193,7 @@ fn main() -> std::process::ExitCode {
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("sketch-rs-mcp: {e}");
+            eprintln!("sharpener-mcp: {e}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -238,7 +238,7 @@ fn main() -> std::process::ExitCode {
     match r {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("sketch-rs-mcp: {e}");
+            eprintln!("sharpener-mcp: {e}");
             std::process::ExitCode::FAILURE
         }
     }

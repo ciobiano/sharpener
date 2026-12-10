@@ -4,9 +4,9 @@
 mod common;
 
 use common::gpu;
-use sketch_rs::geom::{Rect, V2, v2};
-use sketch_rs::io::{png, svg};
-use sketch_rs::model::{
+use sharpener::geom::{Rect, V2, v2};
+use sharpener::io::{png, svg};
+use sharpener::model::{
     Color, Document, LineStyle, Node, NodeId, NodeKind, Outline, Paint, Shadow, Style,
 };
 use std::path::PathBuf;
@@ -292,7 +292,7 @@ fn effects_on_frames_and_ellipses() {
 
 // ------------------------------------------------------------------------------ WP2: effects
 
-use sketch_rs::model::TextStroke;
+use sharpener::model::TextStroke;
 
 fn add_child(
     doc: &mut Document,
@@ -356,7 +356,7 @@ fn inner_shadow_on_a_star_stays_inside_without_gaps() {
     // Sample the whole box: every pixel outside the star is untouched page white, and every
     // pixel just inside an edge is shaded (no gaps along the concave edges).
     let pts: Vec<V2> =
-        sketch_rs::vector::star_points(Rect::new(100.0, 60.0, 160.0, 160.0), 5, 0.45);
+        sharpener::vector::star_points(Rect::new(100.0, 60.0, 160.0, 160.0), 5, 0.45);
     let n = pts.len();
     let inside = |q: V2| {
         let mut ins = false;
@@ -370,7 +370,7 @@ fn inner_shadow_on_a_star_stays_inside_without_gaps() {
     };
     let dist_edge = |q: V2| {
         (0..n)
-            .map(|i| sketch_rs::vector::seg_dist(pts[i], pts[(i + 1) % n], q))
+            .map(|i| sharpener::vector::seg_dist(pts[i], pts[(i + 1) % n], q))
             .fold(f64::INFINITY, f64::min)
     };
     let (mut outside_bad, mut gaps) = (0, 0);
@@ -619,7 +619,7 @@ fn shadows_render_on_text_and_groups() {
 #[test]
 fn shapes_with_holes_cast_one_shadow() {
     let Some(_) = gpu() else { return };
-    use sketch_rs::model::{FillRule, PathPoint, SubPath};
+    use sharpener::model::{FillRule, PathPoint, SubPath};
     let sq = |x0: f64, y0: f64, x1: f64, y1: f64| SubPath {
         points: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
             .iter()
@@ -651,7 +651,7 @@ fn shapes_with_holes_cast_one_shadow() {
 
 // ------------------------------------------------------------------ WP2: CSS, SVG and PDF
 
-use sketch_rs::mcp::css;
+use sharpener::mcp::css;
 
 fn rect_node() -> Node {
     Node::new(NodeId(9), NodeKind::Rect, Rect::new(0.0, 0.0, 40.0, 40.0))
@@ -877,7 +877,7 @@ fn pdf_text(pdf: &[u8]) -> String {
 
 #[test]
 fn pdf_draws_shadows() {
-    use sketch_rs::io::pdf;
+    use sharpener::io::pdf;
     let mk = |shadows: Vec<Shadow>| {
         let mut doc = page();
         add(

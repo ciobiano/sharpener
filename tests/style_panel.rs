@@ -6,13 +6,13 @@ mod common;
 
 use common::gpu;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect as ERect, vec2};
-use sketch_rs::editor::Editor;
-use sketch_rs::geom::Rect;
-use sketch_rs::model::{
+use sharpener::editor::Editor;
+use sharpener::geom::Rect;
+use sharpener::model::{
     AutoLayout, Color, Document, Node, NodeId, NodeKind, Paint, Shadow, TextAlign,
 };
-use sketch_rs::ui::UiState;
-use sketch_rs::ui::inspector::{self, reorder};
+use sharpener::ui::UiState;
+use sharpener::ui::inspector::{self, reorder};
 
 const W: f32 = 320.0;
 const H: f32 = 1500.0;
@@ -29,7 +29,7 @@ struct Panel {
 impl Panel {
     fn new(ed: Editor) -> Panel {
         let ctx = egui::Context::default();
-        sketch_rs::ui::setup_style(&ctx);
+        sharpener::ui::setup_style(&ctx);
         ctx.set_theme(egui::ThemePreference::Dark);
         ctx.all_styles_mut(|s| s.animation_time = 0.0);
         Panel {
@@ -51,7 +51,7 @@ impl Panel {
         };
         let (ed, st) = (&mut self.ed, &mut self.st);
         let mut out = self.ctx.run_ui(raw, |ui| {
-            let bg = sketch_rs::theme::pal(ui).inspector;
+            let bg = sharpener::theme::pal(ui).inspector;
             ui.painter().rect_filled(ui.max_rect(), 0.0, bg);
             inspector::panel(ui, ed, st);
         });
@@ -386,7 +386,7 @@ fn showcase() -> Editor {
     doc_with(vec![n]).0
 }
 
-fn capture(g: &sketch_rs::render::gpu::Headless, p: &mut Panel, light: bool) -> image::RgbaImage {
+fn capture(g: &sharpener::render::gpu::Headless, p: &mut Panel, light: bool) -> image::RgbaImage {
     p.ctx.set_theme(if light {
         egui::ThemePreference::Light
     } else {
@@ -398,7 +398,7 @@ fn capture(g: &sketch_rs::render::gpu::Headless, p: &mut Panel, light: bool) -> 
     let size = [(W * ppp) as u32, (H * ppp) as u32];
     let mut r = egui_wgpu::Renderer::new(
         &g.device,
-        sketch_rs::render::gpu::OFFSCREEN_FORMAT,
+        sharpener::render::gpu::OFFSCREEN_FORMAT,
         egui_wgpu::RendererOptions::default(),
     );
     for (id, d) in &p.uploads {
@@ -488,7 +488,7 @@ fn picking_drop_shadow_in_the_mode_menu_sets_drop_and_clears_spread() {
 
 #[test]
 fn adding_a_filter_and_picking_invert_from_its_menu() {
-    use sketch_rs::model::FilterKind;
+    use sharpener::model::FilterKind;
     let (ed, ids) = doc_with(vec![rect(0.0)]);
     let mut p = Panel::new(ed);
     let out = p.settle();
@@ -551,7 +551,7 @@ fn clicking_the_empty_filters_title_adds_one_blur_and_only_once() {
     click_title(&mut p, "Filters");
     let f = p.ed.doc.get(ids[0]).unwrap().style.filters.clone();
     assert_eq!(f.len(), 1, "{f:?}");
-    assert_eq!(f[0], sketch_rs::model::Filter::default());
+    assert_eq!(f[0], sharpener::model::Filter::default());
     click_title(&mut p, "Filters");
     assert_eq!(p.ed.doc.get(ids[0]).unwrap().style.filters.len(), 1);
 }

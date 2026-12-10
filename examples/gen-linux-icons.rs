@@ -33,9 +33,9 @@ fn main() {
         let dir = root.join(format!("packaging/linux/icons/hicolor/{size}x{size}/apps"));
         std::fs::create_dir_all(&dir).expect("create the icon folder");
         image
-            .save(dir.join("sketch-rs.png"))
+            .save(dir.join("sharpener.png"))
             .expect("write the icon");
-        println!("wrote {}", dir.join("sketch-rs.png").display());
+        println!("wrote {}", dir.join("sharpener.png").display());
         let mut png = Vec::new();
         image
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -51,8 +51,8 @@ fn main() {
     // The scalable copy is the source itself, so the theme can scale it to any size.
     let dir = root.join("packaging/linux/icons/hicolor/scalable/apps");
     std::fs::create_dir_all(&dir).expect("create the icon folder");
-    std::fs::copy(&source, dir.join("sketch-rs.svg")).expect("copy the scalable icon");
-    println!("wrote {}", dir.join("sketch-rs.svg").display());
+    std::fs::copy(&source, dir.join("sharpener.svg")).expect("copy the scalable icon");
+    println!("wrote {}", dir.join("sharpener.svg").display());
 }
 
 /// An .ico file holding each size as a PNG, which Windows Vista and later read. The header and

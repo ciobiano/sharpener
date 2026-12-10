@@ -20,7 +20,7 @@ await mkdir(out, { recursive: true });
 
 const env = {
 	...process.env,
-	CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? path.join(homedir(), '.cache', 'sketch-rs-site-shots')
+	CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? path.join(homedir(), '.cache', 'sharpener-site-shots')
 };
 const manifest = at('scripts', 'screenshots', 'Cargo.toml');
 for (const flags of [[], ['--dark']]) {

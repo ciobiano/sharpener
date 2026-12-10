@@ -4,6 +4,18 @@ What changed in each release of Sharpener, newest first. Versions before 1.0.0 s
 name Sketch. The full notes for each release are on its
 [release page](https://github.com/ciobiano/sharpener/releases).
 
+## [Unreleased]
+
+### Changed
+
+- The programs are now `sharpener` and `sharpener-mcp`. The Mac app keeps a `sketch-rs-mcp`
+  link, so agents set up for 1.0.0 keep working.
+- Projects live in `~/Documents/Sharpener`. On first launch the app moves `~/Documents/sketch-rs`
+  there, and moves its settings folder from `sketch-rs` to `Sharpener`.
+- Environment variables start with `SHARPENER_`. The `SKETCH_RS_` and `PAPER_RS_` names still
+  work.
+- The MCP server reports its name as `sharpener`.
+
 ## [1.0.0] - 2026-12-10
 
 The first release under the name Sharpener. Installed copies of Sketch 0.1 offer it as an update.
@@ -83,6 +95,7 @@ The first release of Sketch, from
 - Everything autosaves. Export to PNG, SVG or PDF, and import Excalidraw and SVG files.
 - An MCP server starts with the app, so agents like Claude Code can read and edit the canvas.
 
+[Unreleased]: https://github.com/ciobiano/sharpener/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/ciobiano/sharpener/releases/tag/v1.0.0
 [0.1.3]: https://github.com/ciobiano/sharpener/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ciobiano/sharpener/releases/tag/v0.1.2

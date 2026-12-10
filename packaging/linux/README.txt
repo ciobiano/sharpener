@@ -2,7 +2,7 @@ Sharpener for Linux
 
 Move this folder somewhere it can stay, such as ~/.local/opt, then run
 
-    ./sketch-rs
+    ./sharpener
 
 To add Sharpener to your app launcher with its icon, run this once from the folder:
 
@@ -15,9 +15,9 @@ Ubuntu install, add the libraries with
 
     sudo apt install libxkbcommon-x11-0 libxcb-xkb1 libvulkan1 mesa-vulkan-drivers
 
-It runs on X11 and Wayland. Projects are saved in ~/Documents/sketch-rs.
+It runs on X11 and Wayland. Projects are saved in ~/Documents/Sharpener.
 
-sketch-rs-mcp, next to the app, is the bridge that AI agents use to work on your canvas.
+sharpener-mcp, next to the app, is the bridge that AI agents use to work on your canvas.
 
 What differs from the Mac version:
 - There are no automatic updates. Download new versions from
