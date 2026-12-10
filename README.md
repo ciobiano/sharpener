@@ -39,18 +39,19 @@ endorsed by Paper. No original Paper code or assets are included in this reposit
 
 Sharpener opens on a **home screen** of your projects (recents grid with thumbnails, New, Import,
 and Rename / Duplicate / Move to Trash from each card's ⋯ menu or right-click; restore from
-Trash). Each project is a plain folder in `~/Documents/sketch-rs/<name>/` holding `project.json`
+Trash). Each project is a plain folder in `~/Documents/Sharpener/<name>/` holding `project.json`
 (with the project's design tokens and comments), one JSON file per page in `pages/` and files
 attached to comments in `attachments/`. Work is autosaved about a second after each change with
 crash-safe atomic writes; files are versioned and older versions migrate on load. Set
-`SKETCH_RS_HOME` to use another folder.
+`SHARPENER_HOME` to use another folder.
 
-Sharpener used to be called Sketch, and before that paper-rs. The binary, the data folder, the
-`.sketch-rs` file extension and the `SKETCH_RS_*` environment variables keep the `sketch-rs`
-name, so existing projects and setups keep working. On first launch it moves
-`~/Documents/paper-rs` to `~/Documents/sketch-rs`, and it still opens `.paper-rs` files and older
-libraries. The old `PAPER_RS_*` environment variables still work when the matching
-`SKETCH_RS_*` one isn't set.
+Sharpener used to be called Sketch, and before that paper-rs. On first launch it moves the
+projects folder from `~/Documents/sketch-rs` (or `~/Documents/paper-rs`) to
+`~/Documents/Sharpener`, and its settings folder from `sketch-rs` to `Sharpener` (`sharpener`
+on Linux). The old `SKETCH_RS_*` and `PAPER_RS_*` environment variables still work when the
+matching `SHARPENER_*` one isn't set. The Mac app still answers to
+`Contents/MacOS/sketch-rs-mcp`, so agents set up before the rename keep working. Documents keep
+the `.sketch-rs` extension and format, and `.paper-rs` files and older libraries still open.
 
 A project has any number of **pages** (Pages list at the top of the left sidebar: + to add,
 double-click to rename, right-click to duplicate or delete, drag to reorder). Each page is its
@@ -77,9 +78,9 @@ time:
 - **macOS:** on macOS 15 or later, open System Settings › Privacy & Security and click Open
   Anyway next to the note about Sharpener. On earlier versions, Control-click Sharpener in
   Applications and choose Open.
-- **Windows:** unzip the folder and open `sketch-rs.exe`. If Windows says it protected your PC,
+- **Windows:** unzip the folder and open `sharpener.exe`. If Windows says it protected your PC,
   click More info, then Run anyway.
-- **Linux:** unpack the folder somewhere it can stay and run `./sketch-rs`.
+- **Linux:** unpack the folder somewhere it can stay and run `./sharpener`.
   `scripts/install-linux-desktop.sh`, inside the folder, adds Sharpener to the app launcher. The
   Linux builds need glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer).
 
@@ -94,10 +95,10 @@ You need Rust 1.95 or newer (`rust-version` in `Cargo.toml`; the latest stable i
 git clone https://github.com/ciobiano/sharpener.git
 cd sharpener
 cargo build --release
-./target/release/sketch-rs                  # projects home screen
-./target/release/sketch-rs --demo           # sample planning board (not saved)
-./target/release/sketch-rs ~/Documents/sketch-rs/Plan   # open a project folder
-./target/release/sketch-rs board.sketch-rs   # open a Sketch 0.1 document
+./target/release/sharpener                  # projects home screen
+./target/release/sharpener --demo           # sample planning board (not saved)
+./target/release/sharpener ~/Documents/Sharpener/Plan   # open a project folder
+./target/release/sharpener board.sketch-rs   # open a Sketch 0.1 document
 ```
 
 ### macOS
@@ -111,12 +112,12 @@ and offers to install them; Sharpener › Check for Updates… checks at once. T
 ```sh
 xcode-select --install          # command line tools (linker)
 curl https://sh.rustup.rs -sSf | sh
-cargo build --release && ./target/release/sketch-rs --demo
+cargo build --release && ./target/release/sharpener --demo
 ```
 
 It uses Metal through wgpu. Shortcuts use ⌘, and trackpad pinch zooms.
 
-`scripts/release-macos.sh` builds the universal `Sharpener.app` with `sketch-rs-mcp` inside, signs
+`scripts/release-macos.sh` builds the universal `Sharpener.app` with `sharpener-mcp` inside, signs
 it with a Developer ID certificate, notarizes it and packages `Sharpener.dmg`, plus the zip and
 signed `appcast.xml` that installed copies update from. The one-time credential setup is at the
 top of the script. Releases go to the repository named in `SUFeedURL`. About shows the version
@@ -136,7 +137,7 @@ installed copy still updates through Sparkle from each release you publish.
 ```sh
 # Debian/Ubuntu runtime libraries (usually already present on desktops)
 sudo apt install libxkbcommon-x11-0 libxcb-xkb1 libvulkan1 mesa-vulkan-drivers
-cargo build --release && ./target/release/sketch-rs --demo
+cargo build --release && ./target/release/sharpener --demo
 ```
 
 It runs on X11 and Wayland through Vulkan, or GL as a fallback. Shortcuts use Ctrl. File
@@ -146,7 +147,7 @@ The desktop entry and the app icon live in `packaging/linux`. Install them into 
 a launcher entry and the Sharpener icon in the taskbar and the Alt+Tab switcher:
 
 ```sh
-scripts/install-linux-desktop.sh target/release/sketch-rs
+scripts/install-linux-desktop.sh target/release/sharpener
 ```
 
 The script takes the binary from the PATH when you leave the path out. The icons are rendered
@@ -164,7 +165,7 @@ that runs under emulation.
 
 ```powershell
 cargo build --release
-.\target\release\sketch-rs.exe --demo
+.\target\release\sharpener.exe --demo
 ```
 
 It uses Vulkan or DirectX 12 through wgpu. Shortcuts use Ctrl, and file dialogs are the native
@@ -177,13 +178,13 @@ x64 emulation on that machine (see Known gaps).
 No display is needed. wgpu renders offscreen, through Mesa lavapipe when there is no GPU:
 
 ```sh
-sketch-rs --screenshot ui.png --demo --size 1440x900 --scale 2      # full UI
-sketch-rs --screenshot home.png --home                              # projects home screen
-sketch-rs --export-png out.png PROJECT_DIR --page 0 --scale 2 [--transparent]
-sketch-rs --export-svg out.svg PROJECT_DIR
-sketch-rs --export-pdf out.pdf PROJECT_DIR --frames                 # one PDF page per frame
-sketch-rs --export out_dir PROJECT_DIR --format png --scope frames  # a folder of PNGs
-sketch-rs --import board.excalidraw                                 # new project, prints its folder
+sharpener --screenshot ui.png --demo --size 1440x900 --scale 2      # full UI
+sharpener --screenshot home.png --home                              # projects home screen
+sharpener --export-png out.png PROJECT_DIR --page 0 --scale 2 [--transparent]
+sharpener --export-svg out.svg PROJECT_DIR
+sharpener --export-pdf out.pdf PROJECT_DIR --frames                 # one PDF page per frame
+sharpener --export out_dir PROJECT_DIR --format png --scope frames  # a folder of PNGs
+sharpener --import board.excalidraw                                 # new project, prints its folder
 ```
 
 ### Video export
@@ -216,40 +217,40 @@ the editor like a user edit: one undo step per call, and the window repaints imm
 
 * **Streamable HTTP** (built into the app): `http://127.0.0.1:29980/mcp`. Paper uses 29979, so
   both can run. Loopback only; requests from browsers (with an `Origin` header) and foreign
-  `Host` headers are rejected. `SKETCH_RS_MCP_PORT=NNNN` changes the port; `SKETCH_RS_MCP=0`
+  `Host` headers are rejected. `SHARPENER_MCP_PORT=NNNN` changes the port; `SHARPENER_MCP=0`
   turns the server off.
-* **stdio**: `sketch-rs-mcp` (built next to `sketch-rs`, and in the Mac download at
-  `/Applications/Sharpener.app/Contents/MacOS/sketch-rs-mcp`, or `sketch-rs-mcp.exe` on Windows) relays stdio to the running app. It
+* **stdio**: `sharpener-mcp` (built next to `sharpener`, and in the Mac download at
+  `/Applications/Sharpener.app/Contents/MacOS/sharpener-mcp`, or `sharpener-mcp.exe` on Windows) relays stdio to the running app. It
   lists the tools even when the app is closed, and tells the agent to start the app if a
   call can't reach it.
 
-The bridge keeps the `sketch-rs-mcp` name, and the commands below register the server as
-`sketch`, the name existing agent setups already use.
+The commands below register the server as `sharpener`. A setup registered as `sketch` before
+the rename keeps working; the name is only the agent's label for it.
 
 ### Claude Code
 
 ```sh
 # HTTP (the app must be running)
-claude mcp add --transport http --scope user sketch http://127.0.0.1:29980/mcp
+claude mcp add --transport http --scope user sharpener http://127.0.0.1:29980/mcp
 # or stdio through the bridge
-claude mcp add --scope user sketch -- /path/to/sharpener/target/release/sketch-rs-mcp
+claude mcp add --scope user sharpener -- /Applications/Sharpener.app/Contents/MacOS/sharpener-mcp
 ```
 
 ### Codex
 
 ```sh
 # HTTP
-codex mcp add sketch --url http://127.0.0.1:29980/mcp
+codex mcp add sharpener --url http://127.0.0.1:29980/mcp
 # or stdio
-codex mcp add sketch -- /path/to/sharpener/target/release/sketch-rs-mcp
+codex mcp add sharpener -- /Applications/Sharpener.app/Contents/MacOS/sharpener-mcp
 ```
 
 which writes this to `~/.codex/config.toml` (either form works):
 
 ```toml
-[mcp_servers.sketch]
+[mcp_servers.sharpener]
 url = "http://127.0.0.1:29980/mcp"
-# command = "/path/to/sharpener/target/release/sketch-rs-mcp"
+# command = "/Applications/Sharpener.app/Contents/MacOS/sharpener-mcp"
 ```
 
 Then ask the agent something like *"In Sharpener, create a 390×844 mobile artboard and design a
@@ -327,38 +328,38 @@ already has an agent in it goes to that agent without a new @, so you can go bac
 in the thread. A reply that names agents goes to exactly those agents. Send needs a
 connected listener; without one the comments stay waiting.
 
-Run one listener per receiving conversation. Its name appears in the Sketch comment picker while it is connected. A named mention goes to listeners with that name. During testing, `@agent` reaches every listener. Two sessions registered under the same name both receive its mentions.
+Run one listener per receiving conversation. Its name appears in the Sharpener comment picker while it is connected. A named mention goes to listeners with that name. During testing, `@agent` reaches every listener. Two sessions registered under the same name both receive its mentions.
 
 Build the app and bridge with `cargo build --bins`. For a Codex conversation in T3 Code, run this in the foreground with the ID of the conversation you want to receive comments:
 
 ```sh
-target/debug/sketch-rs-mcp --deliver-mentions Codex -- t3 thread send "$T3CODE_THREAD_ID" -
+target/debug/sharpener-mcp --deliver-mentions Codex -- t3 thread send "$T3CODE_THREAD_ID" -
 ```
 
-T3 sets `T3CODE_THREAD_ID` inside a thread. In a separate terminal, substitute the destination thread ID. The same command works for another T3 provider when you change the listener name and destination thread. Set `SKETCH_RS_MCP_PORT` to the running app's port when using a development build.
+T3 sets `T3CODE_THREAD_ID` inside a thread. In a separate terminal, substitute the destination thread ID. The same command works for another T3 provider when you change the listener name and destination thread. Set `SHARPENER_MCP_PORT` to the running app's port when using a development build.
 
-For another host, replace the command after `--` with its message sender. Sketch runs it once per mention and writes one JSON event to its standard input. The event contains the local `mcpUrl` and a `mention` object with `commentThreadId`, `messageId`, and `fileId` when available. Configure the host to use that Sketch MCP endpoint. The host needs a way to submit a message to an existing conversation.
+For another host, replace the command after `--` with its message sender. Sharpener runs it once per mention and writes one JSON event to its standard input. The event contains the local `mcpUrl` and a `mention` object with `commentThreadId`, `messageId`, and `fileId` when available. Configure the host to use that Sharpener MCP endpoint. The host needs a way to submit a message to an existing conversation.
 
-Posting a new comment or reply in Sketch triggers delivery. The listener starts at the latest comment, retries a failed command, and advances after a successful exit. A receiver can use the message ID to deduplicate a retry. A running listener can recover up to 64 recent events after a disconnect. Stop the listener with Ctrl+C.
+Posting a new comment or reply in Sharpener triggers delivery. The listener starts at the latest comment, retries a failed command, and advances after a successful exit. A receiver can use the message ID to deduplicate a retry. A running listener can recover up to 64 recent events after a disconnect. Stop the listener with Ctrl+C.
 
 ### Use Claude Code's native channel
 
-Run Sketch and its stdio bridge from the same build. From the checkout, build both and register the bridge with Claude Code in this directory:
+Run Sharpener and its stdio bridge from the same build. From the checkout, build both and register the bridge with Claude Code in this directory:
 
 ```sh
 cargo build --bins
-claude mcp add --scope local sketch-mentions -- "$PWD/target/debug/sketch-rs-mcp" --claude-channel
+claude mcp add --scope local sharpener-mentions -- "$PWD/target/debug/sharpener-mcp" --claude-channel
 ```
 
-With Sketch open, start a Claude Code terminal session in the same directory:
+With Sharpener open, start a Claude Code terminal session in the same directory:
 
 ```sh
-claude --dangerously-load-development-channels server:sketch-mentions
+claude --dangerously-load-development-channels server:sharpener-mentions
 ```
 
-Claude Code asks you to confirm the custom development channel. If Sketch uses a custom port, set `SKETCH_RS_MCP_PORT` to the same value when starting Sketch and Claude Code.
+Claude Code asks you to confirm the custom development channel. If Sharpener uses a custom port, set `SHARPENER_MCP_PORT` to the same value when starting Sharpener and Claude Code.
 
-Post a new comment or reply containing `@Claude Code` or `@agent` (and press Send, unless the Comments view is set to Right away). Each addressed session receives the project, thread and message IDs and can read the feedback and reply in Sketch. Comments sent together arrive as one message that lists every thread. You can mention Claude Code before its first reply. Opening a saved project or posting a reply through MCP sends no event. Comments posted while the channel is offline are still available through `list_comment_threads`.
+Post a new comment or reply containing `@Claude Code` or `@agent` (and press Send, unless the Comments view is set to Right away). Each addressed session receives the project, thread and message IDs and can read the feedback and reply in Sharpener. Comments sent together arrive as one message that lists every thread. You can mention Claude Code before its first reply. Opening a saved project or posting a reply through MCP sends no event. Comments posted while the channel is offline are still available through `list_comment_threads`.
 
 Claude documents the startup flag and organization settings in its [channels reference](https://code.claude.com/docs/en/channels-reference).
 
@@ -366,7 +367,7 @@ Claude documents the startup flag and organization settings in its [channels ref
 
 ```sh
 cargo test                                # ~140 tests: unit, scenario, headless GPU, CLI
-SKETCH_RS_REQUIRE_GPU=1 cargo test         # fail (instead of skip) when no GPU adapter exists
+SHARPENER_REQUIRE_GPU=1 cargo test         # fail (instead of skip) when no GPU adapter exists
 cargo test --release --test perf -- --nocapture   # 10k-element frame timings
 ```
 
@@ -380,7 +381,7 @@ cargo test --release --test perf -- --nocapture   # 10k-element frame timings
   guides), `tests/excalidraw.rs` (hand-drawn style, arrows, quick-connect, stickies, laser,
   library), `tests/workflow.rs` (layers drag, palette, shortcuts), `tests/io.rs` (export,
   import, clipboard, CLI), `tests/mcp.rs` (every MCP tool on a headless session, then an rmcp
-  client over HTTP and through the `sketch-rs-mcp` stdio bridge).
+  client over HTTP and through the `sharpener-mcp` stdio bridge).
 * **Headless GPU tests** render through wgpu, assert pixels and write the screenshots below.
   One rasterizes the SVG export with resvg and compares it with the GPU render; one renders
   the PDF export with pdftoppm when installed.
@@ -450,7 +451,7 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 
 | Feature | Paper | Figma | Excalidraw | Sharpener |
 |---|---|---|---|---|
-| Local projects, recents grid, trash | (cloud dashboard) | ✓ (cloud) | (single file) | ✅ Folders in `~/Documents/sketch-rs`, thumbnails, rename/duplicate/trash/restore |
+| Local projects, recents grid, trash | (cloud dashboard) | ✓ (cloud) | (single file) | ✅ Folders in `~/Documents/Sharpener`, thumbnails, rename/duplicate/trash/restore |
 | Autosave, crash-safe, versioned files | ✓ (cloud) | ✓ (cloud) | ✓ (browser storage) | ✅ 1 s autosave, atomic writes, migration chain (page v1→v3) |
 | Pages, infinite canvas per page | ✓ | ✓ | – | ✅ Per-page history and camera, reorder/duplicate/delete |
 | Frames with clipping | ✓ | ✓ | ✓ | ✅ ⚠️ clip is rectangular (corner radius not clipped) |
@@ -497,7 +498,7 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
   the screenshot is `x11_window_xvfb.png`.
 * **Windows** has been run on one machine: Windows 11 ARM64 (Snapdragon X Elite, Adreno
   X1-85), natively. The x64 build was run there under x64 emulation, not on x64 hardware.
-  `sketch-rs.exe` is a console program, so starting it from Explorer also opens a console
+  `sharpener.exe` is a console program, so starting it from Explorer also opens a console
   window (which carries the log and the CLI output).
 * **Pen pressure.** winit 0.30 does not expose tablet pressure for pen events that arrive as
   mouse input, which is common with macOS and Wacom tablets. Pressure comes from touch/pen
@@ -559,7 +560,7 @@ src/library.rs     shared shape library
 src/ui/            home screen, pages, layers, inspector
 src/app.rs         winit application
 src/mcp/           MCP server (rmcp): tools, HTML/CSS mapping, HTTP service
-src/bin/sketch-rs-mcp.rs  stdio bridge to the running app
+src/bin/sharpener-mcp.rs  stdio bridge to the running app
 analysis/          reverse-engineering findings and design (raw dumps are gitignored)
 docs/screenshots/  headless renders produced by `cargo test`
 site/              the download page (SvelteKit on Vercel); see site/README.md

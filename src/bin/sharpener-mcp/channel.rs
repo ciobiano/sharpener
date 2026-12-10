@@ -6,8 +6,8 @@ use rmcp::model::{
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{Peer, RoleServer, ServiceExt};
 use serde_json::json;
-use sketch_rs::comments::Author;
-use sketch_rs::mcp::mentions::{Batch, Mention, WAIT_METHOD};
+use sharpener::comments::Author;
+use sharpener::mcp::mentions::{Batch, Mention, WAIT_METHOD};
 use std::{process::Stdio, time::Duration};
 use tokio::io::AsyncWriteExt;
 
@@ -170,7 +170,7 @@ async fn next_batch(
     let id = Author::agent(Some(name)).id;
     // Older apps only publish mentions for Claude Code.
     if batch.recipient.as_ref() != Some(&id)
-        && !(batch.recipient.is_none() && id == sketch_rs::comments::CLAUDE_CODE)
+        && !(batch.recipient.is_none() && id == sharpener::comments::CLAUDE_CODE)
     {
         return Err(
             "Sharpener does not support delivery to this agent. Start a matching build.".into(),

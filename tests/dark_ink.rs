@@ -5,10 +5,10 @@ mod common;
 
 use common::*;
 
-use sketch_rs::editor::{Editor, Tool};
-use sketch_rs::geom::{Rect, V2, v2};
-use sketch_rs::model::{Color, Node, NodeId, NodeKind};
-use sketch_rs::render::scene::{self, SceneCache};
+use sharpener::editor::{Editor, Tool};
+use sharpener::geom::{Rect, V2, v2};
+use sharpener::model::{Color, Node, NodeId, NodeKind};
+use sharpener::render::scene::{self, SceneCache};
 
 /// Average color of a node's triangles on the canvas, or `None` if it drew nothing.
 fn drawn_rgb(ed: &Editor, cache: &mut SceneCache, id: NodeId, light_canvas: bool) -> Option<Color> {

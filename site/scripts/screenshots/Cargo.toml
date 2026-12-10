@@ -1,13 +1,13 @@
 [package]
-name = "sketch-rs-site-shots"
+name = "sharpener-site-shots"
 version = "0.0.0"
 edition = "2024"
 publish = false
-default-run = "sketch-rs-site-shots"
-description = "Renders the lander's screenshots through sketch-rs's own UI and renderer"
+default-run = "sharpener-site-shots"
+description = "Renders the lander's screenshots through Sharpener's own UI and renderer"
 
 [dependencies]
-sketch-rs = { path = "../../.." }
+sharpener = { path = "../../.." }
 egui = "0.36"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"

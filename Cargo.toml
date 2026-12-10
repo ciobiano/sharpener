@@ -1,5 +1,5 @@
 [package]
-name = "sketch-rs"
+name = "sharpener"
 version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
@@ -8,16 +8,16 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciobiano/sharpener"
 
 [lib]
-name = "sketch_rs"
+name = "sharpener"
 path = "src/lib.rs"
 
 [[bin]]
-name = "sketch-rs"
+name = "sharpener"
 path = "src/main.rs"
 
 [[bin]]
-name = "sketch-rs-mcp"
-path = "src/bin/sketch-rs-mcp.rs"
+name = "sharpener-mcp"
+path = "src/bin/sharpener-mcp.rs"
 
 [dependencies]
 egui = "0.36"
