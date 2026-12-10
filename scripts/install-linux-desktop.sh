@@ -5,15 +5,15 @@
 #
 # Usage: scripts/install-linux-desktop.sh [path-to-sketch-rs]
 #
-# Without an argument the script takes the binary from the PATH, then from the cargo target
-# directory.
+# Without an argument the script takes the binary next to the scripts folder, as in the Linux
+# download, then from the PATH, then from the cargo target directory.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 bin=${1:-}
 if [ -z "$bin" ]; then
-    for candidate in "$(command -v sketch-rs || true)" target/release/sketch-rs target/debug/sketch-rs; do
+    for candidate in sketch-rs "$(command -v sketch-rs || true)" target/release/sketch-rs target/debug/sketch-rs; do
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then
             bin=$candidate
             break

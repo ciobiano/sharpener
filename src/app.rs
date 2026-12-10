@@ -1115,6 +1115,17 @@ fn map_key(k: &WKey) -> Option<Key> {
     })
 }
 
+/// The app icon at 256 px, from the Linux icon theme files that `gen-linux-icons` renders.
+#[cfg(not(target_os = "macos"))]
+fn window_icon() -> Option<winit::window::Icon> {
+    let png = include_bytes!("../packaging/linux/icons/hicolor/256x256/apps/sketch-rs.png");
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
+}
+
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
@@ -1124,6 +1135,10 @@ impl ApplicationHandler<UserEvent> for App {
             .with_title("Sharpener")
             .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0));
+        // Windows and X11 show this icon in the title bar, the taskbar and Alt+Tab. macOS takes it
+        // from the app bundle, and Wayland from the desktop entry.
+        #[cfg(not(target_os = "macos"))]
+        let attrs = attrs.with_window_icon(window_icon());
         // The app id ties the window to the desktop entry in packaging/linux. On Wayland it is
         // the only way a desktop shell can match the window to that entry, and it is where KDE
         // takes the taskbar and Alt+Tab icon from. On X11 it sets the window class instead.
