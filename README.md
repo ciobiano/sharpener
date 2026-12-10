@@ -57,6 +57,35 @@ double-click to rename, right-click to duplicate or delete, drag to reorder). Ea
 own infinite canvas with its own undo history and view. Copy and paste works between pages and
 between projects.
 
+## Download
+
+Get the latest version from the
+[releases page](https://github.com/ciobiano/sharpener/releases/latest). What changed in each
+version is in [CHANGELOG.md](CHANGELOG.md).
+
+| System | File |
+|---|---|
+| macOS 11 or later, Apple Silicon and Intel | `Sharpener.dmg` |
+| Windows, x64 | `Sharpener-<version>-windows-x64.zip` |
+| Windows on Arm | `Sharpener-<version>-windows-arm64.zip` |
+| Linux, x86_64 | `Sharpener-<version>-linux-x86_64.tar.gz` |
+| Linux, ARM64 | `Sharpener-<version>-linux-arm64.tar.gz` |
+
+None of the apps are notarized or signed by a publisher yet, so each system stops them the first
+time:
+
+- **macOS:** on macOS 15 or later, open System Settings › Privacy & Security and click Open
+  Anyway next to the note about Sharpener. On earlier versions, Control-click Sharpener in
+  Applications and choose Open.
+- **Windows:** unzip the folder and open `sketch-rs.exe`. If Windows says it protected your PC,
+  click More info, then Run anyway.
+- **Linux:** unpack the folder somewhere it can stay and run `./sketch-rs`.
+  `scripts/install-linux-desktop.sh`, inside the folder, adds Sharpener to the app launcher. The
+  Linux builds need glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer).
+
+The Mac app checks for updates itself. On Windows and Linux, download new versions from the
+releases page. Video export needs macOS; elsewhere the Video section is disabled.
+
 ## Build and run
 
 You need Rust 1.95 or newer (`rust-version` in `Cargo.toml`; the latest stable is recommended). Install it with [rustup](https://rustup.rs).
@@ -94,6 +123,9 @@ top of the script. Releases go to the repository named in `SUFeedURL`. About sho
 and, in brackets, the build (`CFBundleVersion` in `packaging/macos/Info.plist`), for example
 0.1.2 (0.1.3). Installed copies update only to a higher build, so raise the build for every
 release; the version in `Cargo.toml` changes only when you want the visible version to.
+Publishing the release starts the `Windows and Linux builds` workflow
+(`.github/workflows/desktop.yml`), which builds the Windows and Linux packages and attaches them
+to the same release.
 
 Without a Developer ID certificate, `SIGN_IDENTITY=- scripts/release-macos.sh` signs ad hoc and
 skips notarizing. Gatekeeper blocks that build on other Macs, but on the Mac that built it the
