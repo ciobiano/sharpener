@@ -233,6 +233,9 @@
 			<h2 id="install-title">Get Sharpener for Mac</h2>
 			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.</p>
 			{@render download()}
+			<p class="first-open">Sharpener isn't notarized yet, so macOS stops it the first time you open it.
+				Open System Settings › Privacy & Security and click Open Anyway. On macOS 14 or earlier,
+				Control-click the app and choose Open. You only do this once.</p>
 			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
 	</section>
@@ -549,6 +552,16 @@
 	.intro .download {
 		align-self: flex-start;
 		margin-top: 22px;
+	}
+
+	.intro .first-open {
+		margin-top: 16px;
+		font-size: 13px;
+		line-height: 20px;
+	}
+
+	.intro .first-open + p {
+		margin-top: 12px;
 	}
 
 	.shortcuts {
