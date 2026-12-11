@@ -1,4 +1,4 @@
-//! A scripted session in the real app: every frame runs sketch-rs's own egui UI and canvas
+//! A scripted session in the real app: every frame runs Sharpener's own egui UI and canvas
 //! renderer offscreen, input goes in as the same events the window would send, and a drawn
 //! pointer is laid over the frame before it is encoded.
 
@@ -6,12 +6,12 @@ use crate::cursor::{Cursor, Sprites};
 use crate::encoder::Encoder;
 use egui::{Pos2, Rect as ERect, pos2};
 use serde_json::Value;
-use sketch_rs::editor::{Button, InputEvent, Key, Modifiers};
-use sketch_rs::geom::{Camera, V2, v2};
-use sketch_rs::mcp::{Out, exec};
-use sketch_rs::render::frame::{self, Painter};
-use sketch_rs::render::gpu::{self, Headless};
-use sketch_rs::ui::{self, UiState};
+use sharpener::editor::{Button, InputEvent, Key, Modifiers};
+use sharpener::geom::{Camera, V2, v2};
+use sharpener::mcp::{Out, exec};
+use sharpener::render::frame::{self, Painter};
+use sharpener::render::gpu::{self, Headless};
+use sharpener::ui::{self, UiState};
 use std::path::Path;
 
 pub const FPS: f64 = 30.0;
@@ -104,7 +104,7 @@ impl Rec {
         self.frame as f64 * 1000.0 / FPS
     }
 
-    pub fn ed(&mut self) -> &mut sketch_rs::editor::Editor {
+    pub fn ed(&mut self) -> &mut sharpener::editor::Editor {
         &mut self.h.ed
     }
 

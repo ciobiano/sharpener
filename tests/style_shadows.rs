@@ -4,10 +4,10 @@
 mod common;
 
 use common::gpu;
-use sketch_rs::geom::{Rect, V2, v2};
-use sketch_rs::io::{pdf, png, svg};
-use sketch_rs::mcp::css;
-use sketch_rs::model::{Color, Document, Node, NodeId, NodeKind, Paint, Shadow, Style};
+use sharpener::geom::{Rect, V2, v2};
+use sharpener::io::{pdf, png, svg};
+use sharpener::mcp::css;
+use sharpener::model::{Color, Document, Node, NodeId, NodeKind, Paint, Shadow, Style};
 use std::path::PathBuf;
 
 const SCALE: f64 = 2.0;

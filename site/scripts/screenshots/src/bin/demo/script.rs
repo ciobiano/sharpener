@@ -8,9 +8,9 @@ use crate::cursor::Cursor;
 use crate::rec::{Rec, id_of};
 use egui::{Pos2, pos2};
 use serde_json::json;
-use sketch_rs::editor::{Key, Modifiers};
-use sketch_rs::geom::{V2, v2};
-use sketch_rs::model::NodeId;
+use sharpener::editor::{Key, Modifiers};
+use sharpener::geom::{V2, v2};
+use sharpener::model::NodeId;
 use std::path::{Path, PathBuf};
 
 /// Average bit rate of the encoded video, in bits per second.
@@ -55,10 +55,10 @@ pub fn setup(r: &mut Rec) {
     r.mcp("create_page", json!({"name": "Projects"}));
     r.mcp("create_page", json!({"name": "Journal"}));
     // Claude Code is connected over MCP and gets each message as it is posted.
-    let agent = sketch_rs::comments::Author::agent(Some("claude-code"));
+    let agent = sharpener::comments::Author::agent(Some("claude-code"));
     r.ed().comments.touch_author(&agent);
     r.ed().comments.connected_agents = vec![agent];
-    r.ed().delivery = sketch_rs::comments::Delivery::Auto;
+    r.ed().delivery = sharpener::comments::Delivery::Auto;
 }
 
 // ---------------------------------------------------------------------------- drawing
@@ -129,7 +129,7 @@ pub fn run(r: &mut Rec, out: &Path, dark: bool) {
     setup(r);
     if dark {
         // The default ink is near black, which disappears on the dark canvas.
-        r.ed().ink_color = sketch_rs::model::Color::rgb(236, 236, 240);
+        r.ed().ink_color = sharpener::model::Color::rgb(236, 236, 240);
     }
     let mut chapters: Vec<(&str, f64)> = Vec::new();
     // Start framed on the sketch area, with room below for the tool bar. The first frames
@@ -382,7 +382,7 @@ pub fn run(r: &mut Rec, out: &Path, dark: bool) {
     agent_builds_projects(r, [px, py, pw, ph]);
     let thread = r.st.comments.open.clone();
     if let Some(t) = thread {
-        let by = sketch_rs::comments::Author::agent(Some("claude-code"));
+        let by = sharpener::comments::Author::agent(Some("claude-code"));
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -392,7 +392,7 @@ pub fn run(r: &mut Rec, out: &Path, dark: bool) {
             .reply(
                 &t,
                 &by,
-                sketch_rs::comments::Draft::text(
+                sharpener::comments::Draft::text(
                     "Added a Projects frame in the hero's style: the big heading, filter chips and three case cards with your images.",
                 ),
                 now,

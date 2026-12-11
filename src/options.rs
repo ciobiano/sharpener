@@ -57,7 +57,7 @@ mod tests {
 
     fn root(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "sketch-rs-options-{tag}-{:016x}",
+            "sharpener-options-{tag}-{:016x}",
             fastrand::u64(..)
         ))
     }

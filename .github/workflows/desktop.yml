@@ -1,0 +1,139 @@
+# Builds Sharpener for Windows and Linux and attaches the packages to a GitHub release, next to
+# the Mac files that scripts/release-macos.sh makes.
+#
+# - Publishing a release builds the release's tag and attaches the packages.
+# - Run it by hand (Actions > Windows and Linux builds > Run workflow) to attach packages to a
+#   release that is already out. "ref" builds another commit or branch for it.
+# - A pull request that changes the packaging builds everything without uploading, so the
+#   packages can be checked first. They are kept as workflow artifacts for 7 days.
+name: Windows and Linux builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the packages to, such as v1.0.0
+        required: true
+      ref:
+        description: Commit, branch or tag to build (leave empty to build the tag)
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/desktop.yml
+      - build.rs
+      - packaging/**
+      - scripts/install-linux-desktop.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-2022
+            suffix: windows-x64
+          - name: Windows ARM64
+            os: windows-11-arm
+            suffix: windows-arm64
+          # 22.04's glibc 2.35 keeps the binaries running on older distributions.
+          - name: Linux x86_64
+            os: ubuntu-22.04
+            suffix: linux-x86_64
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
+            suffix: linux-arm64
+    env:
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || inputs.tag || github.event.release.tag_name || '' }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.suffix }}
+
+      - name: Build
+        run: cargo build --release --locked --bin sharpener --bin sharpener-mcp
+
+      - name: Name the package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "PACKAGE=Sharpener-$version-${{ matrix.suffix }}" >> "$GITHUB_ENV"
+
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        run: |
+          mkdir "$PACKAGE"
+          cp target/release/sharpener.exe target/release/sharpener-mcp.exe "$PACKAGE/"
+          cp packaging/windows/README.txt LICENSE-MIT LICENSE-APACHE THIRD_PARTY.md "$PACKAGE/"
+          pwsh -NoProfile -Command "Compress-Archive -Path '$PACKAGE' -DestinationPath '$PACKAGE.zip'"
+          echo "ASSET=$PACKAGE.zip" >> "$GITHUB_ENV"
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$PACKAGE/scripts" "$PACKAGE/packaging"
+          cp target/release/sharpener target/release/sharpener-mcp "$PACKAGE/"
+          cp scripts/install-linux-desktop.sh "$PACKAGE/scripts/"
+          cp -R packaging/linux "$PACKAGE/packaging/"
+          mv "$PACKAGE/packaging/linux/README.txt" "$PACKAGE/README.txt"
+          cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY.md "$PACKAGE/"
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          echo "ASSET=$PACKAGE.tar.gz" >> "$GITHUB_ENV"
+
+      # Proves the packaged binary starts and draws: a screenshot of the sample board, rendered
+      # offscreen. Linux gets Mesa's software Vulkan driver, and Windows renders through WARP.
+      - name: Install a software Vulkan driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - name: Render the sample board
+        run: |
+          cd "$PACKAGE"
+          ./sharpener --screenshot "../screenshot-${{ matrix.suffix }}.png" --demo --size 1280x800
+          ls -l "../screenshot-${{ matrix.suffix }}.png"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suffix }}
+          path: |
+            ${{ env.ASSET }}
+            screenshot-${{ matrix.suffix }}.png
+          if-no-files-found: error
+          retention-days: 7
+
+  attach:
+    name: Attach to the release
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          ls -l packages
+          gh release upload "$TAG" packages/*.zip packages/*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber

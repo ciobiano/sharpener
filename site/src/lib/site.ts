@@ -1,9 +1,16 @@
 /** `static/robots.txt` and `static/sitemap.xml` repeat this origin. */
 export const SITE_URL = 'https://sketch.rasmic.xyz';
-export const VERSION = '0.1.3';
+export const VERSION = '1.0.0';
 export const REPO_URL = 'https://github.com/ciobiano/sharpener';
-// This release still ships the app under its former name.
-export const DOWNLOAD_URL = `${REPO_URL}/releases/download/v${VERSION}/Sketch.dmg`;
+export const DOWNLOAD_URL = `${REPO_URL}/releases/download/v${VERSION}/Sharpener.dmg`;
+
+/** The Windows and Linux packages that .github/workflows/desktop.yml attaches to each release. */
+const pkg = (suffix: string) =>
+	`${REPO_URL}/releases/download/v${VERSION}/Sharpener-${VERSION}-${suffix}`;
+export const WINDOWS_X64_URL = pkg('windows-x64.zip');
+export const WINDOWS_ARM64_URL = pkg('windows-arm64.zip');
+export const LINUX_X86_64_URL = pkg('linux-x86_64.tar.gz');
+export const LINUX_ARM64_URL = pkg('linux-arm64.tar.gz');
 
 /** The release DMG is a universal binary. */
 export const ARCH = 'Apple Silicon and Intel';
@@ -23,7 +30,7 @@ const app = {
 	description: DESCRIPTION,
 	url: `${SITE_URL}/`,
 	image: OG_IMAGE,
-	operatingSystem: 'macOS',
+	operatingSystem: 'macOS, Windows, Linux',
 	applicationCategory: 'DesignApplication',
 	softwareVersion: VERSION,
 	downloadUrl: `${SITE_URL}/download`,

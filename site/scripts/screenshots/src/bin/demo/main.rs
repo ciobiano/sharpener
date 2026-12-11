@@ -11,8 +11,8 @@ mod rec;
 mod script;
 
 use rec::Rec;
-use sketch_rs::project::Store;
-use sketch_rs::ui::UiState;
+use sharpener::project::Store;
+use sharpener::ui::UiState;
 use std::path::PathBuf;
 
 pub const PROJECT: &str = "kainé";
@@ -26,17 +26,17 @@ fn main() {
     std::fs::create_dir_all(&out).unwrap();
     let root = std::env::temp_dir().join(format!("sharpener-demo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let mut h = sketch_rs::mcp::exec::SessionHost::new(Store::open(root.clone()).unwrap());
+    let mut h = sharpener::mcp::exec::SessionHost::new(Store::open(root.clone()).unwrap());
     h.session.create(&mut h.ed, PROJECT).unwrap();
     let st = UiState {
         native_chrome: true,
         project_name: PROJECT.into(),
         save_state: "Saved".into(),
-        options: sketch_rs::options::Options {
+        options: sharpener::options::Options {
             theme: if dark {
-                sketch_rs::options::ThemeChoice::Dark
+                sharpener::options::ThemeChoice::Dark
             } else {
-                sketch_rs::options::ThemeChoice::Light
+                sharpener::options::ThemeChoice::Light
             },
         },
         ..Default::default()

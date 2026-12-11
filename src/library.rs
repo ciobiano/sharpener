@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn save_load_roundtrip_and_starter() {
-        let dir = std::env::temp_dir().join(format!("sketch-rs-lib-{:016x}", fastrand::u64(..)));
+        let dir = std::env::temp_dir().join(format!("sharpener-lib-{:016x}", fastrand::u64(..)));
         let path = dir.join(FILE);
         let lib = Library::load(&path);
         assert!(lib.items.len() >= 5, "starter shapes on first use");
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn library_from_before_the_rename_loads() {
-        let dir = std::env::temp_dir().join(format!("sketch-rs-lib-{:016x}", fastrand::u64(..)));
+        let dir = std::env::temp_dir().join(format!("sharpener-lib-{:016x}", fastrand::u64(..)));
         let path = dir.join(FILE);
         let mut lib = Library::load(&path);
         lib.items.truncate(1);

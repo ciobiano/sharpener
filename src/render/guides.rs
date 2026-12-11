@@ -42,7 +42,7 @@ pub fn tracks(g: &Guide, extent: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Rotation of a frame in radians. Sketch has no layer rotation yet, so every frame is upright;
+/// Rotation of a frame in radians. Sharpener has no layer rotation yet, so every frame is upright;
 /// this is the one place to read it from once nodes can rotate. Guides, drawing and snapping
 /// all go through it.
 pub fn frame_angle(_frame: &crate::model::Node) -> f64 {

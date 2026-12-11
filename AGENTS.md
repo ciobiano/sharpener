@@ -29,12 +29,17 @@ The owner's checkout is `~/Developer/sketch`.
 - Pass `--repo ciobiano/sharpener` to every `gh` command. With an `upstream`
   remote, `gh` can pick `michaelshimeles/sketch` instead and open PRs or read
   issues there.
-- Text that users see says Sharpener. Internal identifiers keep their old
-  names, so projects, Sparkle updates, agents' MCP setups and merges from
-  upstream keep working: the crate and binaries (`sketch-rs`,
-  `sketch-rs-mcp`), the data folder `~/Documents/sketch-rs`, the `.sketch-rs`
-  extension, the bundle id, the `SKETCH_RS_*` environment variables and the
-  `sketch` MCP server name. Don't rename them unless the owner asks.
+- The app is Sharpener everywhere: the crate and binaries (`sharpener`,
+  `sharpener-mcp`), the data folder `~/Documents/Sharpener`, the
+  `SHARPENER_*` environment variables and the `sharpener` MCP server name.
+  The old names still work: the app moves `~/Documents/sketch-rs` and the
+  `sketch-rs` settings folder on first launch, reads `SKETCH_RS_*` and
+  `PAPER_RS_*` variables, and the Mac bundle keeps a `sketch-rs-mcp` link.
+  A few identifiers keep their old names on purpose, so Sparkle updates,
+  documents and release signing keep working: the bundle id
+  `com.heyfabrika.sketch`, the `.sketch-rs` extension and the `sketch-rs*`
+  format tags, and the keychain names `sketch` and `sketch-notary`. Don't
+  rename them unless the owner asks.
 - Put worktrees in `../paper-rs-worktrees/<task-name>`, next to the checkout,
   on branches named `agent/<task-name>`. Outside the checkout, Cargo, Vite and
   svelte-check never pick them up.

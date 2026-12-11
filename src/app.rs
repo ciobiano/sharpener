@@ -654,7 +654,7 @@ impl App {
     }
 
     /// Bring a file into the current page: SVG, Excalidraw scene/library, image, or a
-    /// Sketch page. Without an open project, a new project is created from it.
+    /// Sharpener page. Without an open project, a new project is created from it.
     fn import_into_page(&mut self, p: &std::path::Path, at: Option<V2>) {
         let ext = p
             .extension()
@@ -716,7 +716,7 @@ impl App {
                     self.import_file(p);
                     return;
                 }
-                // A Sketch page or project: add its pages to this project.
+                // A Sharpener page or project: add its pages to this project.
                 crate::io::import::import_as_pages(p).map(|(_, pages)| {
                     let n = pages.len();
                     for pg in pages {
@@ -1181,6 +1181,17 @@ fn map_key(k: &WKey) -> Option<Key> {
     })
 }
 
+/// The app icon at 256 px, from the Linux icon theme files that `gen-linux-icons` renders.
+#[cfg(not(target_os = "macos"))]
+fn window_icon() -> Option<winit::window::Icon> {
+    let png = include_bytes!("../packaging/linux/icons/hicolor/256x256/apps/sharpener.png");
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
+}
+
 impl App {
     fn tab_label(&self) -> &str {
         if self.st.home.is_some() {
@@ -1200,15 +1211,19 @@ impl App {
             .with_title("Sharpener")
             .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0));
+        // Windows and X11 show this icon in the title bar, the taskbar and Alt+Tab. macOS takes it
+        // from the app bundle, and Wayland from the desktop entry.
+        #[cfg(not(target_os = "macos"))]
+        let attrs = attrs.with_window_icon(window_icon());
         // The app id ties the window to the desktop entry in packaging/linux. On Wayland it is
         // the only way a desktop shell can match the window to that entry, and it is where KDE
         // takes the taskbar and Alt+Tab icon from. On X11 it sets the window class instead.
         #[cfg(target_os = "linux")]
         let attrs = {
             use winit::platform::wayland::WindowAttributesExtWayland;
-            attrs.with_name("sketch-rs", "sketch-rs")
+            attrs.with_name("sharpener", "sharpener")
         };
-        // SKETCH_RS_OPAQUE=1 turns off vibrancy (and window transparency) on macOS.
+        // SHARPENER_OPAQUE=1 turns off vibrancy (and window transparency) on macOS.
         #[cfg(target_os = "macos")]
         let translucent = crate::env_var("OPAQUE").is_none();
         #[cfg(target_os = "macos")]
@@ -1248,7 +1263,7 @@ impl App {
         let adapter_info = adapter.get_info();
         log::info!("adapter: {adapter_info:?}");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("sketch-rs"),
+            label: Some("sharpener"),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         }))
@@ -1751,7 +1766,7 @@ impl crate::mcp::exec::Host for App {
     }
 }
 
-/// Start the MCP server unless `SKETCH_RS_MCP=0`. Calls wake the event loop through `proxy`.
+/// Start the MCP server unless `SHARPENER_MCP=0`. Calls wake the event loop through `proxy`.
 fn start_mcp(
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 ) -> Option<(

@@ -4,9 +4,9 @@
 mod common;
 
 use common::gpu;
-use sketch_rs::geom::{Rect, V2, v2};
-use sketch_rs::io::{png, svg};
-use sketch_rs::model::{Color, Document, Filter, FilterKind, Node, NodeId, NodeKind, Paint, Style};
+use sharpener::geom::{Rect, V2, v2};
+use sharpener::io::{png, svg};
+use sharpener::model::{Color, Document, Filter, FilterKind, Node, NodeId, NodeKind, Paint, Style};
 use std::path::PathBuf;
 
 const SCALE: f64 = 2.0;
@@ -240,7 +240,7 @@ fn svg_export_writes_filter_chains() {
 /// CSS `filter` value, blur first and drop-shadow last, as CSS orders them.
 #[test]
 fn layer_filters_and_drop_shadows_share_one_filter() {
-    use sketch_rs::model::Shadow;
+    use sharpener::model::Shadow;
     let mut doc = page();
     let id = add(
         &mut doc,
@@ -266,7 +266,7 @@ fn layer_filters_and_drop_shadows_share_one_filter() {
     assert!(blur < drop, "blur runs before the drop shadow: {out}");
     usvg::Tree::from_str(&out, &usvg::Options::default()).expect("valid svg");
 
-    let css = sketch_rs::mcp::css::computed(doc.get(id).unwrap(), None, true);
+    let css = sharpener::mcp::css::computed(doc.get(id).unwrap(), None, true);
     assert_eq!(
         css["filter"],
         "blur(4px) drop-shadow(0px 4px 8px rgba(0, 0, 0, 0.251))"
@@ -362,8 +362,8 @@ fn a_filtered_frames_opacity_covers_overlapping_children_once() {
 
 #[test]
 fn a_blurred_layer_gets_a_pass_no_larger_than_its_bounds_plus_reach() {
-    use sketch_rs::render::filters::{self, pass_rect};
-    use sketch_rs::render::scene::{ItemScope, SceneCache};
+    use sharpener::render::filters::{self, pass_rect};
+    use sharpener::render::scene::{ItemScope, SceneCache};
     let mut doc = Document::default();
     add(
         &mut doc,

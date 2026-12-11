@@ -51,7 +51,7 @@ npm run images   # favicons, the touch icon and og.jpg into static/
 from the root of this repository. It builds the board through the app's MCP tools and renders it
 with the app's own renderer in dark mode, at 2160 × 1350, framed for the part of the window the
 Open Graph card shows. Rerun it when the app's look changes. Its Cargo target directory defaults to
-`~/.cache/sketch-rs-site-shots`; set `CARGO_TARGET_DIR` to change it.
+`~/.cache/sharpener-site-shots`; set `CARGO_TARGET_DIR` to change it.
 
 `npm run images` needs Google Chrome to render the Open Graph card from
 `scripts/brand/og.html`; set `CHROME` to use another binary, such as Brave or Chromium. The app

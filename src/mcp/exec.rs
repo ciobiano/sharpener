@@ -41,7 +41,7 @@ pub trait Host {
 }
 
 /// A host without a window: an editor plus a project session. Used by tests and anything
-/// that wants to drive Sketch headlessly.
+/// that wants to drive Sharpener headlessly.
 pub struct SessionHost {
     pub ed: Editor,
     pub session: Session,
@@ -891,7 +891,8 @@ fn font_info(a: &Args) -> ToolResult {
 fn guide(a: &Args) -> ToolResult {
     let t = a.req_str("topic")?;
     let s = match t {
-        "sketch-rs-mcp-instructions"
+        "sharpener-mcp-instructions"
+        | "sketch-rs-mcp-instructions"
         | "paper-rs-mcp-instructions"
         | "paper-mcp-instructions"
         | "instructions" => tools::GUIDE_INSTRUCTIONS,
@@ -899,7 +900,7 @@ fn guide(a: &Args) -> ToolResult {
         "whiteboard" | "excalidraw" => tools::GUIDE_WHITEBOARD,
         _ => {
             return Err(format!(
-                "unknown topic `{t}`; topics: sketch-rs-mcp-instructions, html, whiteboard"
+                "unknown topic `{t}`; topics: sharpener-mcp-instructions, html, whiteboard"
             ));
         }
     };
