@@ -21,7 +21,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       # Fail GPU tests instead of skipping them when no adapter is found.
-      SKETCH_RS_REQUIRE_GPU: "1"
+      SHARPENER_REQUIRE_GPU: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
