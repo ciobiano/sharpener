@@ -1,4 +1,4 @@
-//! Open Sketch apps note their MCP port in a small file, so `sketch-rs-mcp` can find whichever
+//! Open Sharpener apps note their MCP port in a small file, so `sharpener-mcp` can find whichever
 //! ones are running: the installed app, a dev build on another port, or both at once.
 
 use serde::{Deserialize, Serialize};
@@ -9,17 +9,17 @@ use std::time::Duration;
 pub struct Instance {
     pub port: u16,
     pub pid: u32,
-    /// The app's name, e.g. "Sketch" or "Sketch Dev".
+    /// The app's name, e.g. "Sharpener" or "Sharpener Dev".
     pub name: String,
     /// When it started, in Unix milliseconds.
     pub started: u64,
 }
 
-/// `$SKETCH_RS_RUNTIME_DIR`, else `<config dir>/sketch-rs/running`.
+/// `$SHARPENER_RUNTIME_DIR`, else `running` in the settings folder ([`crate::config_dir`]).
 pub fn dir() -> Option<PathBuf> {
     crate::env_var("RUNTIME_DIR")
         .map(PathBuf::from)
-        .or_else(|| dirs::config_dir().map(|d| d.join("sketch-rs").join("running")))
+        .or_else(|| crate::config_dir().map(|d| d.join("running")))
 }
 
 /// This app's entry. Dropping it (the app quitting) removes the file.
@@ -46,7 +46,7 @@ pub fn register(port: u16) -> Option<Registration> {
     Some(Registration(path))
 }
 
-/// The `.app` bundle's name, or "Sketch" outside a bundle (`cargo run`).
+/// The `.app` bundle's name, or "Sharpener" outside a bundle (`cargo run`).
 fn app_name() -> String {
     std::env::current_exe()
         .ok()
@@ -56,7 +56,7 @@ fn app_name() -> String {
                 .and_then(|a| a.file_stem())
                 .map(|s| s.to_string_lossy().into_owned())
         })
-        .unwrap_or_else(|| "Sketch".into())
+        .unwrap_or_else(|| "Sharpener".into())
 }
 
 /// Something accepts connections on this loopback port.
@@ -100,7 +100,7 @@ pub fn running() -> Vec<Instance> {
     v
 }
 
-/// The ports the bridge should use. `$SKETCH_RS_MCP_PORT` alone when it is set; otherwise
+/// The ports the bridge should use. `$SHARPENER_MCP_PORT` alone when it is set; otherwise
 /// every open app, newest first, then the default port (apps before 0.1.4 write no entry).
 pub fn targets() -> Vec<u16> {
     if crate::env_var("MCP_PORT").is_some() {

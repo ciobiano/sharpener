@@ -243,7 +243,7 @@ pub fn install_menu() -> NativeMenu {
         idx
     }
 
-    let quit = MenuItem::new("Quit Sketch", true, acc(cmd, Code::KeyQ));
+    let quit = MenuItem::new("Quit Sharpener", true, acc(cmd, Code::KeyQ));
     cmds.insert(quit.id().clone(), MenuCmd::Quit);
     let updates = MenuItem::new("Check for Updates…", true, None);
     cmds.insert(updates.id().clone(), MenuCmd::CheckForUpdates);
@@ -257,10 +257,10 @@ pub fn install_menu() -> NativeMenu {
 
     let sep = PredefinedMenuItem::separator;
     let app_menu = Submenu::with_items(
-        "Sketch",
+        "Sharpener",
         true,
         &[
-            &PredefinedMenuItem::about(Some("About Sketch"), None),
+            &PredefinedMenuItem::about(Some("About Sharpener"), None),
             &updates,
             &sep(),
             &PredefinedMenuItem::services(None),

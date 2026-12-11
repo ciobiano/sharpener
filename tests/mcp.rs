@@ -1,15 +1,15 @@
 //! MCP server: tool behaviour on a headless session, then the real thing end to end — an rmcp
-//! client over streamable HTTP, and through the `sketch-rs-mcp` stdio bridge.
+//! client over streamable HTTP, and through the `sharpener-mcp` stdio bridge.
 
 use rmcp::ServiceExt;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock};
 use serde_json::{Value, json};
-use sketch_rs::mcp::{self, Out, exec};
-use sketch_rs::model::{Color, NodeKind, Paint, Sizing};
-use sketch_rs::project::Store;
+use sharpener::mcp::{self, Out, exec};
+use sharpener::model::{Color, NodeKind, Paint, Sizing};
+use sharpener::project::Store;
 
 fn store() -> Store {
-    Store::open(std::env::temp_dir().join(format!("sketch-rs-mcp-{:016x}", fastrand::u64(..))))
+    Store::open(std::env::temp_dir().join(format!("sharpener-mcp-{:016x}", fastrand::u64(..))))
         .unwrap()
 }
 
@@ -32,8 +32,8 @@ fn call(h: &mut exec::SessionHost, name: &str, args: Value) -> Value {
     }
 }
 
-fn num(id: &Value) -> sketch_rs::model::NodeId {
-    sketch_rs::model::NodeId(
+fn num(id: &Value) -> sharpener::model::NodeId {
+    sharpener::model::NodeId(
         id.as_str()
             .unwrap()
             .rsplit(':')
@@ -136,6 +136,145 @@ fn artboard_and_html_become_auto_layout_frames_and_text() {
     let before = h.ed.doc.nodes.len();
     call(&mut h, "undo", json!({}));
     assert_eq!(h.ed.doc.nodes.len(), 1, "{before} nodes before undo");
+}
+
+#[test]
+fn bottom_and_right_use_the_final_sizes() {
+    let mut h = host();
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Phone", "styles": {"width": "390px", "height": "844px"}}),
+    );
+    // A search bar pinned to the bottom of a hero block that hugs its content, a text block
+    // pinned to the bottom of a photo that hugs its two lines, and an icon pinned to the right
+    // of a stretched input. Each needs a size that is only known once the block is laid out.
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({
+            "targetNodeId": ab["id"], "mode": "insert-children",
+            "html": r#"<div style="display:flex;flex-direction:column;">
+              <div style="position:relative;padding:4px 16px 28px;display:flex;flex-direction:column;">
+                <div style="position:relative;width:358px;height:272px;">
+                  <div style="position:absolute;left:20px;bottom:46px;display:flex;flex-direction:column;">
+                    <div style="font-size:40px;line-height:1;">Any service,</div>
+                    <div style="font-size:44px;line-height:1;">any time</div>
+                  </div>
+                </div>
+                <div style="position:absolute;left:28px;bottom:0;width:334px;height:56px;"></div>
+              </div>
+              <div style="position:relative;height:50px;">
+                <div style="position:absolute;right:14px;top:15px;width:20px;height:20px;"></div>
+              </div>
+            </div>"#,
+        }),
+    );
+    let doc = &h.ed.doc;
+    let col = doc.get(num(&r["createdNodeIds"][0])).unwrap();
+    let hero = doc.get(col.children[0]).unwrap();
+    assert_eq!(hero.rect.h, 304.0, "{:?}", hero.rect);
+    let photo = doc.get(hero.children[0]).unwrap();
+    let text = doc.get(photo.children[0]).unwrap();
+    assert!(text.rect.h > 80.0, "{:?}", text.rect);
+    let bottom = |n: &sharpener::model::Node| n.rect.y + n.rect.h;
+    assert!(
+        (bottom(text) - (272.0 - 46.0)).abs() < 0.5,
+        "{:?}",
+        text.rect
+    );
+    let bar = doc.get(hero.children[1]).unwrap();
+    assert_eq!(bar.rect.y, 248.0, "{:?}", bar.rect);
+    let input = doc.get(col.children[1]).unwrap();
+    let icon = doc.get(input.children[0]).unwrap();
+    assert_eq!(
+        icon.rect.x,
+        input.rect.w - 20.0 - 14.0,
+        "{:?} in {:?}",
+        icon.rect,
+        input.rect
+    );
+}
+
+#[test]
+fn anchors_inside_a_hugging_absolute_frame_use_its_final_size() {
+    let mut h = host();
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Nested", "styles": {"width": "200px", "height": "200px"}}),
+    );
+    // An absolute frame that hugs a 50x50 child, with a 20x20 badge 10 px from its right and
+    // bottom edges. The badge must be placed after the frame reaches 50x50.
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({
+            "targetNodeId": ab["id"], "mode": "insert-children",
+            "html": r#"<div style="position:relative;width:200px;height:200px;"><div style="position:absolute;left:0;top:0;display:flex;"><div style="width:50px;height:50px;"></div><div style="position:absolute;right:10px;bottom:10px;width:20px;height:20px;"></div></div></div>"#,
+        }),
+    );
+    let doc = &h.ed.doc;
+    let wrap = doc.get(num(&r["createdNodeIds"][0])).unwrap();
+    let frame = doc.get(wrap.children[0]).unwrap();
+    assert_eq!(
+        (frame.rect.w, frame.rect.h),
+        (50.0, 50.0),
+        "{:?}",
+        frame.rect
+    );
+    let badge = doc.get(frame.children[1]).unwrap();
+    assert_eq!(
+        (badge.rect.x, badge.rect.y),
+        (20.0, 20.0),
+        "{:?}",
+        badge.rect
+    );
+}
+
+#[test]
+fn absolute_auto_layout_frames_arrange_their_children() {
+    let mut h = host();
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Search", "styles": {"width": "390px", "height": "300px"}}),
+    );
+    // A search bar: icon, placeholder text that takes the free space, button. Once in the
+    // flow and once absolutely positioned: both must lay out the same way inside the bar.
+    let bar = |pos: &str| {
+        format!(
+            r#"<div style="{pos}width:334px;height:56px;display:flex;flex-direction:row;align-items:center;gap:10px;padding:0 6px 0 18px;box-sizing:border-box;"><div style="width:18px;height:18px;"></div><div style="font-size:15px;line-height:1;flex:1;">Try deep clean</div><div style="width:44px;height:44px;"></div></div>"#
+        )
+    };
+    let html = format!(
+        r#"<div style="position:relative;width:390px;height:300px;">{}{}</div>"#,
+        bar(""),
+        bar("position:absolute;left:28px;top:200px;")
+    );
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({"targetNodeId": ab["id"], "mode": "insert-children", "html": html}),
+    );
+    let doc = &h.ed.doc;
+    let wrap = doc.get(num(&r["createdNodeIds"][0])).unwrap();
+    for &b in &wrap.children {
+        let row = doc.get(b).unwrap();
+        let text = doc.get(row.children[1]).unwrap();
+        // 334 wide, minus padding 18 + 6, the 18 icon, the 44 button and two 10 gaps.
+        assert!((text.rect.w - 228.0).abs() < 0.5, "{:?}", text.rect);
+        assert!(text.rect.h > 10.0, "{:?}", text.rect);
+        assert!((text.rect.x - 46.0).abs() < 0.5, "{:?}", text.rect);
+        // Centered on the cross axis (align-items: center).
+        let mid = text.rect.y + text.rect.h / 2.0;
+        assert!(
+            (mid - 28.0).abs() < 0.5,
+            "{:?} in {:?}",
+            text.rect,
+            row.rect
+        );
+    }
 }
 
 #[test]
@@ -395,8 +534,55 @@ fn errors_are_reported_not_panics() {
 }
 
 #[test]
+fn guide_answers_to_the_names_from_before_the_rename() {
+    let mut h = host();
+    for topic in [
+        "sharpener-mcp-instructions",
+        "sketch-rs-mcp-instructions",
+        "paper-rs-mcp-instructions",
+    ] {
+        let guide = exec::call(&mut h, "get_guide", &json!({ "topic": topic }))
+            .unwrap_or_else(|e| panic!("{topic}: {e}"));
+        assert!(
+            format!("{guide:?}").contains("Designing in Sharpener"),
+            "{topic}"
+        );
+    }
+}
+
+#[test]
+fn svg_view_box_scales_the_icon_to_its_size() {
+    let mut h = host();
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Icons", "styles": {"width": "200px", "height": "100px"}}),
+    );
+    // A 48-unit icon drawn at 18 px. HTML parsing lowercases attribute names, so `viewBox`
+    // has to keep its case when the <svg> goes to the importer.
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({
+            "targetNodeId": ab["id"], "mode": "insert-children",
+            "html": r##"<svg width="18" height="18" viewBox="0 0 48 48"><path d="M0 0H48V48H0Z" fill="#000"/></svg>"##,
+        }),
+    );
+    let icon = num(&r["createdNodeIds"][0]);
+    let doc = &h.ed.doc;
+    let frame = doc.get(icon).unwrap();
+    assert_eq!((frame.rect.w, frame.rect.h), (18.0, 18.0));
+    let shape = doc.get(frame.children[0]).unwrap();
+    assert!(
+        (shape.rect.w - 18.0).abs() < 0.01 && (shape.rect.h - 18.0).abs() < 0.01,
+        "{:?}",
+        shape.rect
+    );
+}
+
+#[test]
 fn screenshot_returns_png() {
-    if sketch_rs::render::gpu::Headless::new().is_err() {
+    if sharpener::render::gpu::Headless::new().is_err() {
         eprintln!("no GPU adapter; skipping");
         return;
     }
@@ -428,7 +614,7 @@ fn screenshot_returns_png() {
 /// The worker hands back the final document and undo depth when the server stops.
 fn spawn_app() -> (
     mcp::server::Running,
-    std::thread::JoinHandle<(sketch_rs::model::Document, usize)>,
+    std::thread::JoinHandle<(sharpener::model::Document, usize)>,
 ) {
     let (tx, rx) = std::sync::mpsc::channel::<mcp::Call>();
     let worker = std::thread::spawn(move || {
@@ -509,7 +695,7 @@ async fn http_client_draws_a_frame_with_text() {
     let transport = rmcp::transport::StreamableHttpClientTransport::from_uri(running.url());
     let client = ().serve(transport).await.unwrap();
     let info = client.peer_info().unwrap();
-    assert_eq!(info.server_info.as_ref().unwrap().name, "sketch-rs");
+    assert_eq!(info.server_info.as_ref().unwrap().name, "sharpener");
     assert!(
         info.instructions
             .as_deref()
@@ -565,8 +751,8 @@ async fn http_rejects_browsers_and_unknown_routes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stdio_bridge_relays_to_the_app() {
     let (running, _worker) = spawn_app();
-    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"));
-    cmd.env("SKETCH_RS_MCP_PORT", running.port.to_string());
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"));
+    cmd.env("SHARPENER_MCP_PORT", running.port.to_string());
     let child = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let client = ().serve(child).await.unwrap();
     draw_frame_with_text(&client).await;
@@ -581,8 +767,8 @@ async fn stdio_bridge_relays_to_the_app() {
 fn stdio_bridge_results_carry_result_type_for_2026_clients() {
     use std::io::{BufRead, Write};
     let (running, _worker) = spawn_app();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"))
-        .env("SKETCH_RS_MCP_PORT", running.port.to_string())
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"))
+        .env("SHARPENER_MCP_PORT", running.port.to_string())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -623,8 +809,8 @@ async fn stdio_bridge_lists_tools_without_the_app() {
         .local_addr()
         .unwrap()
         .port();
-    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"));
-    cmd.env("SKETCH_RS_MCP_PORT", port.to_string());
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"));
+    cmd.env("SHARPENER_MCP_PORT", port.to_string());
     let client = ().serve(rmcp::transport::TokioChildProcess::new(cmd).unwrap()).await.unwrap();
     assert!(client.list_all_tools().await.unwrap().len() >= 30);
     let r = client
@@ -642,7 +828,7 @@ async fn stdio_bridge_lists_tools_without_the_app() {
 /// A design written the way an agent would, rendered for the docs (`milestone7_mcp.png`).
 #[test]
 fn agent_design_screenshot() {
-    if sketch_rs::render::gpu::Headless::new().is_err() {
+    if sharpener::render::gpu::Headless::new().is_err() {
         eprintln!("no GPU adapter; skipping");
         return;
     }
@@ -708,9 +894,9 @@ async fn claude_channel_delivers_new_mentions_while_tools_work() {
     };
     post("old");
     // Read the wire in order. rmcp dispatches client notification callbacks concurrently.
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"))
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"))
         .arg("--claude-channel")
-        .env("SKETCH_RS_MCP_PORT", running.port.to_string())
+        .env("SHARPENER_MCP_PORT", running.port.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -794,7 +980,7 @@ async fn named_listeners_deliver_to_their_own_host() {
     publish(&["agent"], "old");
     let mut listeners = Vec::new();
     for name in ["Codex", "Design Bot"] {
-        let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"))
+        let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"))
             .args([
                 "--deliver-mentions",
                 name,
@@ -805,7 +991,7 @@ async fn named_listeners_deliver_to_their_own_host() {
                 "handler",
             ])
             .arg(dir.join(name))
-            .env("SKETCH_RS_MCP_PORT", running.port.to_string())
+            .env("SHARPENER_MCP_PORT", running.port.to_string())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
@@ -918,7 +1104,7 @@ fn unmapped_css_is_kept_reported_and_read_back() {
     assert_eq!(h.ed.doc.get(num(&d)).unwrap().style.other_css.len(), 1);
     // It survives a save and reload of the layer.
     let style = h.ed.doc.get(num(&d)).unwrap().style.clone();
-    let back: sketch_rs::model::Style =
+    let back: sharpener::model::Style =
         serde_json::from_str(&serde_json::to_string(&style).unwrap()).unwrap();
     assert_eq!(back.other_css, style.other_css);
 }
@@ -934,7 +1120,7 @@ async fn bridge_finds_open_apps_without_a_port() {
     let runtime = std::env::temp_dir().join(format!("sketch-running-{:016x}", fastrand::u64(..)));
     std::fs::create_dir(&runtime).unwrap();
     let entry = |port: u16, started: u64| {
-        json!({"port": port, "pid": 1, "name": "Sketch Dev", "started": started}).to_string()
+        json!({"port": port, "pid": 1, "name": "Sharpener Dev", "started": started}).to_string()
     };
     std::fs::write(runtime.join("10.json"), entry(running.port, 1_000)).unwrap();
     // A newer entry from an app that has quit: nothing answers on its port.
@@ -945,10 +1131,12 @@ async fn bridge_finds_open_apps_without_a_port() {
         .port();
     std::fs::write(runtime.join("11.json"), entry(dead, 2_000)).unwrap();
     let bridge = |args: &[&str]| {
-        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sketch-rs-mcp"));
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"));
         cmd.args(args)
-            .env("SKETCH_RS_RUNTIME_DIR", &runtime)
+            .env("SHARPENER_RUNTIME_DIR", &runtime)
+            .env_remove("SHARPENER_MCP_PORT")
             .env_remove("SKETCH_RS_MCP_PORT")
+            .env_remove("PAPER_RS_MCP_PORT")
             .env_remove("PAPER_RS_MCP_PORT")
             .kill_on_drop(true);
         cmd
@@ -1027,4 +1215,63 @@ async fn bridge_finds_open_apps_without_a_port() {
     let event: Value = serde_json::from_str(body.lines().next().unwrap()).unwrap();
     assert_eq!(event["mention"]["briefs"][0]["text"], "make it blue");
     running.stop();
+}
+
+#[test]
+fn font_family_and_weight_pick_the_face() {
+    let mut h = host();
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Type", "styles": {"width": "800px", "height": "600px"}}),
+    );
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({
+            "targetNodeId": ab["id"], "mode": "insert-children",
+            "html": r#"<div style="display:flex; flex-direction:column; align-items:start">
+                <p style="font-size:40px; font-weight:400">Hamburgefonstiv</p>
+                <p style="font-size:40px; font-weight:500">Hamburgefonstiv</p>
+                <p style="font-size:40px; font-weight:600">Hamburgefonstiv</p>
+                <p style="font-size:40px; font-family:'No Such Family', Inter, sans-serif; font-weight:500">Hamburgefonstiv</p>
+                <p style="font-size:40px; font-family:'No Such Family'">Hamburgefonstiv</p>
+              </div>"#,
+        }),
+    );
+    let col = num(&r["createdNodeIds"][0]);
+    let kids = h.ed.doc.get(col).unwrap().children.clone();
+    let w = |i: usize| h.ed.doc.get(kids[i]).unwrap().rect.w;
+    // Inter's advances grow with weight, so Medium and SemiBold set wider than Regular.
+    assert!(w(1) > w(0) + 1.0, "500 {} vs 400 {}", w(1), w(0));
+    assert!(w(2) > w(1) + 1.0, "600 {} vs 500 {}", w(2), w(1));
+    // A font stack falls through to the first family that is available.
+    assert!(
+        (w(3) - w(1)).abs() < 0.5,
+        "stack {} vs Inter 500 {}",
+        w(3),
+        w(1)
+    );
+    // A family that isn't installed falls back to Inter.
+    assert!(
+        (w(4) - w(0)).abs() < 0.5,
+        "missing {} vs Inter {}",
+        w(4),
+        w(0)
+    );
+
+    let ids: Vec<Value> = (0..5)
+        .map(|i| {
+            json!(format!(
+                "{}:{}",
+                ab["id"].as_str().unwrap().split(':').next().unwrap(),
+                kids[i].0
+            ))
+        })
+        .collect();
+    let styles = call(&mut h, "get_computed_styles", json!({"nodeIds": ids}));
+    let s = |i: usize| &styles[ids[i].as_str().unwrap()];
+    assert_eq!(s(1)["fontWeight"], "500", "{styles}");
+    assert_eq!(s(3)["fontFamily"], "Inter", "{styles}");
+    assert_eq!(s(4)["fontFamily"], "Inter", "{styles}");
 }

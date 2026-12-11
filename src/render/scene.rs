@@ -5,7 +5,7 @@ use super::mesh::{Batch, MeshBuilder};
 use super::tess::{Piece, Tess};
 use crate::editor::{Editor, hit, snap::Guide};
 use crate::geom::{Camera, Rect, V2, v2};
-use crate::model::{BlendMode, Node};
+use crate::model::{BlendMode, Node, Paint};
 use crate::model::{Color, Document, NodeId, NodeKind, TextAlign};
 use crate::text;
 use lyon::tessellation::{FillRule, LineCap};
@@ -16,6 +16,8 @@ pub const CANVAS_BG: Color = Color::rgb(0xee, 0xee, 0xf0);
 pub const GRID_DOT: Color = Color::rgb(0xcf, 0xcf, 0xd6);
 pub const WORKSPACE_BG: Color = Color::rgb(0x1e, 0x1e, 0x1e);
 pub const WORKSPACE_GRID: Color = Color::rgb(0x33, 0x33, 0x33);
+/// What pencil strokes in the default ink (`Color::INK`) show on a dark canvas.
+pub const INK_ON_DARK: Color = Color::rgb(0xe8, 0xe8, 0xea);
 pub const ACCENT: Color = Color::rgb(0x2b, 0x7f, 0xff);
 pub const GUIDE: Color = Color::rgb(0xf2, 0x2f, 0x7a);
 
@@ -108,6 +110,8 @@ struct Entry {
     over: Arc<Vec<Piece>>,
     /// Descendants a drop shadow follows.
     deps: Vec<Node>,
+    /// Drawn in `INK_ON_DARK` instead of the stored default ink.
+    light_ink: bool,
     used: bool,
 }
 
@@ -121,6 +125,8 @@ pub struct SceneCache {
     last: Option<(u64, i32, Rect, Vec<Item>)>,
     /// Tessellations performed during the last `items` call (for tests and profiling).
     pub last_misses: usize,
+    /// The canvas behind top-level layers is dark (see `set_canvas`).
+    dark_canvas: bool,
 }
 
 /// Zoom buckets are powers of two: geometry built for 2^b is accurate up to 2^(b+1).
@@ -132,6 +138,16 @@ impl SceneCache {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.last = None;
+    }
+
+    /// Sets the color the scene paints over. On a dark canvas, strokes in the default ink that
+    /// sit on the canvas itself draw in `INK_ON_DARK` so they stay readable.
+    pub fn set_canvas(&mut self, bg: Color) {
+        let dark = is_dark(bg);
+        if dark != self.dark_canvas {
+            self.dark_canvas = dark;
+            self.last = None;
+        }
     }
 
     /// Items for `roots` (or the whole page) in paint order. `cull` skips subtrees outside a
@@ -289,23 +305,27 @@ impl SceneCache {
         let mut over: Option<Arc<Vec<Piece>>> = None;
         if visible && (!n.is_group() || super::effects::has_shadows(n)) {
             let deps = super::effects::drop_deps(doc, n);
+            let light_ink = self.dark_canvas && default_ink_on_canvas(doc, n);
             let hit = self.entries.get(&id).is_some_and(|e| {
                 e.bucket == bucket
                     && e.wr == wr
                     && e.opacity == opacity
+                    && e.light_ink == light_ink
                     && e.node == *n
                     && e.deps == deps
             });
             if !hit {
                 self.last_misses += 1;
+                let shown = light_ink.then(|| with_light_ink(n));
+                let shown = shown.as_ref().unwrap_or(n);
                 let pieces = Arc::new(super::effects::node_pieces_in(
                     tess,
                     Some(doc),
-                    n,
+                    shown,
                     wr,
                     opacity,
                 ));
-                let over = Arc::new(super::effects::outline_pieces(tess, n, wr, opacity));
+                let over = Arc::new(super::effects::outline_pieces(tess, shown, wr, opacity));
                 self.entries.insert(
                     id,
                     Entry {
@@ -316,6 +336,7 @@ impl SceneCache {
                         pieces,
                         over,
                         deps,
+                        light_ink,
                         used: true,
                     },
                 );
@@ -375,6 +396,46 @@ impl SceneCache {
             });
         }
     }
+}
+
+/// Whether `n` is a pencil stroke in the default ink with the canvas behind it. A frame with
+/// a fill is the backdrop of everything inside it, so strokes there keep their ink.
+fn default_ink_on_canvas(doc: &Document, n: &Node) -> bool {
+    if !matches!(n.kind, NodeKind::Stroke { .. }) {
+        return false;
+    }
+    let Some(Paint::Solid { color }) = n.style.fills.last() else {
+        return false;
+    };
+    if (color.r, color.g, color.b) != (Color::INK.r, Color::INK.g, Color::INK.b) {
+        return false;
+    }
+    let mut parent = n.parent.and_then(|p| doc.get(p));
+    while let Some(p) = parent {
+        if p.is_frame() && !p.style.fills.is_empty() {
+            return false;
+        }
+        parent = p.parent.and_then(|id| doc.get(id));
+    }
+    true
+}
+
+/// A copy of the stroke drawn in `INK_ON_DARK`, keeping its ink's alpha. The document keeps
+/// `Color::INK`, so the light canvas and exports are unchanged.
+fn with_light_ink(n: &Node) -> Node {
+    let mut shown = n.clone();
+    if let Some(Paint::Solid { color }) = shown.style.fills.last_mut() {
+        *color = Color {
+            a: color.a,
+            ..INK_ON_DARK
+        };
+    }
+    shown
+}
+
+/// Whether light ink or text reads better than dark on `c`.
+pub fn is_dark(c: Color) -> bool {
+    0.2126 * f32::from(c.r) + 0.7152 * f32::from(c.g) + 0.0722 * f32::from(c.b) < 128.0
 }
 
 /// World bounds of the items' triangles (nested filtered layers contribute their own grown
@@ -851,7 +912,8 @@ pub fn canvas(ed: &Editor, cache: &mut SceneCache, offset: V2, show_grid: bool) 
     render_canvas(ed, cache, offset, show_grid, false, true, false)
 }
 
-pub(super) fn workspace_canvas(
+/// The editor's canvas on the light or the dark workspace background.
+pub fn workspace_canvas(
     ed: &Editor,
     cache: &mut SceneCache,
     offset: V2,
@@ -860,6 +922,38 @@ pub(super) fn workspace_canvas(
     light_canvas: bool,
 ) -> CanvasFrame {
     render_canvas(ed, cache, offset, show_grid, true, light_canvas, preview)
+}
+
+pub(super) fn prototype_canvas(
+    doc: &Document,
+    cache: &mut SceneCache,
+    camera: Camera,
+    viewport: egui::Rect,
+    canvas: egui::Rect,
+    light_canvas: bool,
+) -> CanvasFrame {
+    let rect = |r: egui::Rect| {
+        Rect::new(
+            r.min.x as f64,
+            r.min.y as f64,
+            r.width() as f64,
+            r.height() as f64,
+        )
+    };
+    let bg = canvas_colors(doc.background, light_canvas).0;
+    cache.set_canvas(bg);
+    let mut under = MeshBuilder::default();
+    under.rect(rect(canvas), rgba(bg));
+    let items = cache.items(doc, None, camera.zoom, None);
+    cache.last = None;
+    CanvasFrame {
+        under: under.finish(),
+        items,
+        over: Vec::new(),
+        camera,
+        offset: rect(viewport).min(),
+        viewport: rect(viewport),
+    }
 }
 
 /// Canvas and grid-dot colors: the page's own color when it has one, otherwise the
@@ -873,8 +967,7 @@ pub fn canvas_colors(page: Option<Color>, light_canvas: bool) -> (Color, Color) 
         };
     };
     let bg = Color::rgb(c.r, c.g, c.b);
-    let luma = 0.2126 * f32::from(bg.r) + 0.7152 * f32::from(bg.g) + 0.0722 * f32::from(bg.b);
-    let (toward, amount) = if luma < 128.0 {
+    let (toward, amount) = if is_dark(bg) {
         (255.0, 0.12)
     } else {
         (0.0, 0.14)
@@ -901,6 +994,7 @@ fn render_canvas(
     let mut under = MeshBuilder::default();
     under.set_clip(Some(v.canvas_rect()));
     let (bg, dot) = canvas_colors(ed.doc.background, light_canvas);
+    cache.set_canvas(bg);
     under.rect(v.canvas_rect(), rgba(bg));
     if show_grid && !preview {
         grid(&mut under, &v, dot);

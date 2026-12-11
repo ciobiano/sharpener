@@ -3,18 +3,18 @@
 mod common;
 
 use common::*;
-use sketch_rs::demo;
-use sketch_rs::editor::Editor;
-use sketch_rs::geom::{Rect, v2};
-use sketch_rs::model::{Color, Node, NodeId, NodeKind};
-use sketch_rs::project::{PageData, Project, Store};
-use sketch_rs::render::frame;
-use sketch_rs::session::{self, Session};
-use sketch_rs::ui::UiState;
-use sketch_rs::ui::home::{HomeAction, HomeView};
+use sharpener::demo;
+use sharpener::editor::Editor;
+use sharpener::geom::{Rect, v2};
+use sharpener::model::{Color, Node, NodeId, NodeKind};
+use sharpener::project::{PageData, Project, Store};
+use sharpener::render::frame;
+use sharpener::session::{self, Session};
+use sharpener::ui::UiState;
+use sharpener::ui::home::{HomeAction, HomeView};
 
 fn temp_store(tag: &str) -> Store {
-    let root = std::env::temp_dir().join(format!("sketch-rs-{tag}-{:016x}", fastrand::u64(..)));
+    let root = std::env::temp_dir().join(format!("sharpener-{tag}-{:016x}", fastrand::u64(..)));
     Store::open(root).unwrap()
 }
 
@@ -22,18 +22,18 @@ fn temp_store(tag: &str) -> Store {
 fn populate(store: &Store) -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     let showcase = demo::showcase();
-    let boards: Vec<(&str, sketch_rs::model::Document)> = vec![
+    let boards: Vec<(&str, sharpener::model::Document)> = vec![
         ("Launch plan", showcase.doc.clone()),
         ("Brand moodboard", demo::moodboard().doc),
         ("Onboarding flow", demo::flow().doc),
-        ("Empty ideas", sketch_rs::model::Document::default()),
+        ("Empty ideas", sharpener::model::Document::default()),
     ];
     for (i, (name, doc)) in boards.into_iter().enumerate() {
         let p = store
             .create_with_pages(
                 name,
                 vec![PageData {
-                    id: sketch_rs::project::new_id(),
+                    id: sharpener::project::new_id(),
                     name: "Page 1".into(),
                     doc,
                     camera: None,
@@ -97,7 +97,7 @@ fn m1_home_screen_lists_projects_with_thumbnails() {
     let card = Rect::new(220.0, 70.0, 232.0, 148.0);
     assert!(count(&img, card, |p| p[0] < 200 || p[2] < 200) > 200);
 
-    st.home.as_mut().unwrap().section = sketch_rs::ui::home::HomeSection::Trash;
+    st.home.as_mut().unwrap().section = sharpener::ui::home::HomeSection::Trash;
     let img = frame::capture(g, &mut ed, &mut st, [1280.0, 800.0], 2.0, |_| {});
     img.save(shot("milestone1_trash.png")).unwrap();
     std::fs::remove_dir_all(&store.root).ok();
@@ -179,7 +179,7 @@ fn m1_autosave_survives_reopen_and_crash_temp_files() {
 fn m1_home_actions_rename_duplicate_trash() {
     let store = temp_store("actions");
     let dirs = populate(&store);
-    let mut hv = HomeView::load(&store, sketch_rs::project::now_ms());
+    let mut hv = HomeView::load(&store, sharpener::project::now_ms());
     hv.actions = vec![
         HomeAction::Rename(dirs[0].clone(), "Q4 launch".into()),
         HomeAction::Duplicate(dirs[1].clone()),
@@ -199,7 +199,7 @@ fn m1_home_actions_rename_duplicate_trash() {
             _ => unreachable!(),
         }
     }
-    hv.refresh(&store, sketch_rs::project::now_ms());
+    hv.refresh(&store, sharpener::project::now_ms());
     let mut names: Vec<String> = hv.entries.iter().map(|e| e.manifest.name.clone()).collect();
     names.sort();
     assert_eq!(
@@ -288,14 +288,14 @@ fn m2_copy_paste_between_pages_and_projects() {
     ed.selection = vec![id];
     key(
         &mut ed,
-        sketch_rs::editor::Key::Char('c'),
-        sketch_rs::editor::Modifiers::cmd(),
+        sharpener::editor::Key::Char('c'),
+        sharpener::editor::Modifiers::cmd(),
     );
     ed.add_page();
     key(
         &mut ed,
-        sketch_rs::editor::Key::Char('v'),
-        sketch_rs::editor::Modifiers::cmd(),
+        sharpener::editor::Key::Char('v'),
+        sharpener::editor::Modifiers::cmd(),
     );
     assert_eq!(ed.doc.nodes.len(), 1);
     let pasted = ed.doc.get(ed.selection[0]).unwrap();
@@ -313,8 +313,8 @@ fn m2_copy_paste_between_pages_and_projects() {
     assert!(ed.doc.nodes.is_empty());
     key(
         &mut ed,
-        sketch_rs::editor::Key::Char('v'),
-        sketch_rs::editor::Modifiers::cmd(),
+        sharpener::editor::Key::Char('v'),
+        sharpener::editor::Modifiers::cmd(),
     );
     assert_eq!(ed.doc.nodes.len(), 1);
     std::fs::remove_dir_all(&store.root).ok();
@@ -323,8 +323,8 @@ fn m2_copy_paste_between_pages_and_projects() {
 #[test]
 fn m2_pages_panel_screenshot() {
     let Some(g) = gpu() else { return };
-    let page = |name: &str, doc: sketch_rs::model::Document| PageData {
-        id: sketch_rs::project::new_id(),
+    let page = |name: &str, doc: sharpener::model::Document| PageData {
+        id: sharpener::project::new_id(),
         name: name.into(),
         doc,
         camera: None,
@@ -335,7 +335,7 @@ fn m2_pages_panel_screenshot() {
             page("Launch plan", demo::showcase().doc),
             page("Moodboard", demo::moodboard().doc),
             page("Flows", demo::flow().doc),
-            page("Archive", sketch_rs::model::Document::default()),
+            page("Archive", sharpener::model::Document::default()),
         ],
         None,
     );
