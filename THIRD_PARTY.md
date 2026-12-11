@@ -22,7 +22,7 @@ Each ported module starts with a comment naming its source.
 
 The workspace controls and layer symbols use SVG paths from [Hugeicons Core Free 4.4.0](https://github.com/hugeicons/hugeicons)
 in `assets/icons/hugeicons/`. The free set uses the MIT license below. Some files in that
-folder are drawn for Sketch with smaller corner radii: `row.svg`, `column.svg`,
+folder are drawn for Sharpener with smaller corner radii: `row.svg`, `column.svg`,
 `rectangle.svg` and `section.svg` are new, and `image.svg` and `sticky.svg` adapt Hugeicons'
 Image01 and StickyNote01 icons.
 

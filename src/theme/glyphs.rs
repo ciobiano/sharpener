@@ -1,4 +1,4 @@
-//! Sketch’s editing glyphs and navigation icons from @hugeicons/core-free-icons 4.4.0.
+//! Sharpener’s editing glyphs and navigation icons from @hugeicons/core-free-icons 4.4.0.
 
 use super::Icon;
 use egui::{Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions, pos2, vec2};

@@ -801,7 +801,7 @@ pub fn remove_files(project: &Path, gone: &[Attachment]) {
 // ---------------------------------------------------------------------------------- identity
 
 fn author_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("sketch-rs").join("author.json"))
+    crate::config_dir().map(|d| d.join("author.json"))
 }
 
 /// The person using this Mac: loaded from the config folder, or created there on first use
@@ -834,7 +834,7 @@ pub fn save_local_author(a: &Author) {
 }
 
 fn delivery_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("sketch-rs").join("comment-delivery.json"))
+    crate::config_dir().map(|d| d.join("comment-delivery.json"))
 }
 
 /// When this Mac's comments reach agents. Holding them is the default.

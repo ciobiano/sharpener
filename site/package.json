@@ -1,5 +1,5 @@
 {
-	"name": "sketch-rs-site",
+	"name": "sharpener-site",
 	"private": true,
 	"version": "0.1.0",
 	"type": "module",
@@ -10,7 +10,7 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"shots": "CARGO_TARGET_DIR=\"${CARGO_TARGET_DIR:-$HOME/.cache/sketch-rs-site-shots}\" cargo run --release --manifest-path scripts/screenshots/Cargo.toml -- scripts/screenshots/out",
+		"shots": "CARGO_TARGET_DIR=\"${CARGO_TARGET_DIR:-$HOME/.cache/sharpener-site-shots}\" cargo run --release --manifest-path scripts/screenshots/Cargo.toml -- scripts/screenshots/out",
 		"images": "node scripts/build-images.mjs",
 		"video": "node scripts/build-video.mjs"
 	},

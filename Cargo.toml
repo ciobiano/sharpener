@@ -1,6 +1,6 @@
 [package]
-name = "sketch-rs"
-version = "0.1.2"
+name = "sharpener"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Sharpener, a native infinite-canvas app for planning, working and sketching"
@@ -8,16 +8,16 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciobiano/sharpener"
 
 [lib]
-name = "sketch_rs"
+name = "sharpener"
 path = "src/lib.rs"
 
 [[bin]]
-name = "sketch-rs"
+name = "sharpener"
 path = "src/main.rs"
 
 [[bin]]
-name = "sketch-rs-mcp"
-path = "src/bin/sketch-rs-mcp.rs"
+name = "sharpener-mcp"
+path = "src/bin/sharpener-mcp.rs"
 
 [dependencies]
 egui = "0.36"
@@ -69,3 +69,6 @@ objc2-core-media = { version = "0.3", default-features = false, features = ["std
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "bitflags"] }
 objc2-foundation = "0.3"
 raw-window-handle = "0.6"
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }

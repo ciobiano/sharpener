@@ -13,7 +13,7 @@
 # build higher than their own, so raise CFBundleVersion in packaging/macos/Info.plist for every
 # release; change the version only when you want the name people see to change.
 #
-# The app holds sketch-rs-mcp, the MCP stdio bridge, next to sketch-rs. Its icon is rendered from
+# The app holds sharpener-mcp, the MCP stdio bridge, next to sharpener. Its icon is rendered from
 # site/scripts/brand/icon.svg.
 #
 # Ported from glide (scripts/release-macos.sh), which is based on terminal-rs's; both are
@@ -143,7 +143,7 @@ notarize() {
 }
 
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
-  cargo build --release --locked --target "$target" --bin sketch-rs --bin sketch-rs-mcp
+  cargo build --release --locked --target "$target" --bin sharpener --bin sharpener-mcp
 done
 # Everything is built in $work, beside $out on the same volume, and replaces $out by renaming once
 # the last step has passed, so a failed run leaves the previous build's files in place.
@@ -161,10 +161,12 @@ finish() {
 app=$work/Sharpener.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$plist" "$app/Contents/Info.plist"
-for bin in sketch-rs sketch-rs-mcp; do
+for bin in sharpener sharpener-mcp; do
   lipo -create -output "$app/Contents/MacOS/$bin" \
     "$target_dir/aarch64-apple-darwin/release/$bin" "$target_dir/x86_64-apple-darwin/release/$bin"
 done
+# Agents set up before the rename run Contents/MacOS/sketch-rs-mcp.
+ln -s sharpener-mcp "$app/Contents/MacOS/sketch-rs-mcp"
 iconset=$tmp/AppIcon.iconset
 mkdir "$iconset"
 for size in 16 32 128 256 512; do
@@ -188,7 +190,7 @@ echo "signing as $identity"
 for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework"; do
   codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$code"
 done
-codesign --force ${code_opts[@]+"${code_opts[@]}"} --identifier com.heyfabrika.sketch.mcp --sign "$identity" "$app/Contents/MacOS/sketch-rs-mcp"
+codesign --force ${code_opts[@]+"${code_opts[@]}"} --identifier com.heyfabrika.sketch.mcp --sign "$identity" "$app/Contents/MacOS/sharpener-mcp"
 codesign --force ${code_opts[@]+"${code_opts[@]}"} --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [ "$notarize" = 1 ]; then
@@ -257,5 +259,22 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" "$appcast"
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
+# The release notes, if written, are in docs/releases/v<build>.md, wrapped at 100 columns like the
+# other docs. GitHub turns every line break in release notes into a visible one, so the copy
+# published goes out with each paragraph and list item on one line. Headings, blank lines, code
+# blocks and tables stay as they are.
+notes=docs/releases/v$build.md
+notes_flag=
+if [ -f "$notes" ]; then
+  awk '
+    function flush() { if (p != "") print p; p = "" }
+    /^```/ { flush(); code = !code; print; next }
+    code || /^$/ || /^#/ || /^\|/ { flush(); print; next }
+    /^([-*] |[0-9]+\. )/ { flush(); p = $0; next }
+    { sub(/^ +/, ""); p = (p == "" ? $0 : p " " $0) }
+    END { flush() }
+  ' "$notes" > "$work/release-notes.md"
+  notes_flag=" --notes-file $out/release-notes.md"
+fi
 finish
-echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\" $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"
+echo "publish with: gh release create v$build --repo ${repo#https://github.com/} --title \"Sharpener $label\"$notes_flag $out/Sharpener.dmg $out/$(basename "$zip") $out/appcast.xml"
