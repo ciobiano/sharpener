@@ -56,8 +56,7 @@ impl Destination {
                     .kill_on_drop(true)
                     .spawn()?;
                 let event = json!({"event":"sketch.comment_mention", "mcpUrl":url,
-                    "message":"Read the indicated message with get_comment_thread and reply in that Sharpener thread.",
-                    "mention":mention});
+                    "message":command_message(mention), "mention":mention});
                 let mut input = child.stdin.take().expect("piped stdin");
                 input.write_all(format!("{event}\n").as_bytes()).await?;
                 drop(input);
@@ -70,7 +69,20 @@ impl Destination {
     }
 }
 
-/// What Claude Code reads: one comment, or the list the person sent together.
+/// What a command listener reads in the event's `message`: the same text as Claude Code,
+/// so a batch names every comment and not only the first. Only an app that sends ids for
+/// a single comment gets the short pointer.
+fn command_message(m: &Mention) -> String {
+    if m.also.is_empty() && m.briefs.is_empty() {
+        "Read the indicated message with get_comment_thread and reply in that Sharpener thread."
+            .into()
+    } else {
+        content(m)
+    }
+}
+
+/// What Claude Code reads: one comment, or the list the person sent together. A single
+/// event can be a plain reply in a thread the agent is in, so it does not say "mentioned".
 fn content(m: &Mention) -> String {
     if m.briefs.is_empty() {
         return ids_only(m);
@@ -120,7 +132,7 @@ fn content(m: &Mention) -> String {
 /// For apps that send ids only: point at each thread to read.
 fn ids_only(m: &Mention) -> String {
     if m.also.is_empty() {
-        return "You were mentioned in a Sharpener comment.".into();
+        return "The person in Sharpener sent you a Sharpener comment.".into();
     }
     let mut s = format!(
         "The person in Sharpener sent you {} comments together. Work through each one: read it \
@@ -325,5 +337,38 @@ mod tests {
             ..m
         };
         assert!(content(&bare).contains("1. commentThreadId t1, messageId t1-m"));
+    }
+
+    fn mention(also: usize) -> Mention {
+        Mention {
+            recipients: Vec::new(),
+            file_id: None,
+            thread_id: "t0".into(),
+            message_id: "m0".into(),
+            also: (1..=also)
+                .map(|i| MentionRef {
+                    thread_id: format!("t{i}"),
+                    message_id: format!("m{i}"),
+                })
+                .collect(),
+            briefs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_single_comment_does_not_claim_a_mention() {
+        let s = content(&mention(0));
+        assert!(!s.contains("mentioned"), "{s}");
+        assert!(s.contains("Sharpener comment"), "{s}");
+    }
+
+    #[test]
+    fn command_listeners_get_every_comment_in_the_message() {
+        let single = command_message(&mention(0));
+        assert!(single.contains("get_comment_thread"), "{single}");
+        let batch = command_message(&mention(2));
+        for id in ["t0", "m0", "t1", "m1", "t2", "m2"] {
+            assert!(batch.contains(id), "{id} missing from {batch}");
+        }
     }
 }
