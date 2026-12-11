@@ -6,6 +6,20 @@ name Sketch. The full notes for each release are on its
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
+### Added
+
+- Open several projects as tabs in one window. Each project keeps its own undo history and
+  autosave, and File › New Window still opens a separate window. Agents can work on a project
+  whose tab is in the background.
+- Comments sent to an agent carry what they say: the author, the text, the layer and page, up to
+  three earlier replies and the names of any attachments. Claude Code gets a batch in one message
+  and can start on the design without looking up each thread.
+- Agents can reply to a comment thread and resolve it in one call.
+- The MCP bridge finds every open Sharpener by itself, including development builds on other
+  ports, so it needs no port setup.
+
 ### Changed
 
 - The programs are now `sharpener` and `sharpener-mcp`. The Mac app keeps a `sketch-rs-mcp`
@@ -15,6 +29,19 @@ name Sketch. The full notes for each release are on its
 - Environment variables start with `SHARPENER_`. The `SKETCH_RS_` and `PAPER_RS_` names still
   work.
 - The MCP server reports its name as `sharpener`.
+- Assets is now called Flow Library. The light theme has softer tab outlines and dividers, and a
+  solid sidebar so labels stay readable.
+- Comments held until you press Send go out only when the agent they're for is listening. The
+  rest stay held, and the Send bar says when no agent is connected.
+
+### Fixed
+
+- Held comments could be lost or reach the wrong agent. Now only reading a thread counts as
+  picking them up, and only for the agent that reads it; replying, reacting and resolving don't.
+- Resolving a thread drops its held comments, so Send no longer delivers comments from a closed
+  thread.
+- Command listeners such as T3 and Codex get every comment in a batch, not only the first.
+- A plain reply no longer tells Claude Code it was mentioned.
 
 ## [1.0.0] - 2026-12-10
 
@@ -95,7 +122,8 @@ The first release of Sketch, from
 - Everything autosaves. Export to PNG, SVG or PDF, and import Excalidraw and SVG files.
 - An MCP server starts with the app, so agents like Claude Code can read and edit the canvas.
 
-[Unreleased]: https://github.com/ciobiano/sharpener/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ciobiano/sharpener/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/ciobiano/sharpener/releases/tag/v1.1.0
 [1.0.0]: https://github.com/ciobiano/sharpener/releases/tag/v1.0.0
 [0.1.3]: https://github.com/ciobiano/sharpener/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ciobiano/sharpener/releases/tag/v0.1.2

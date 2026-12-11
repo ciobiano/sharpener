@@ -17,9 +17,9 @@
 	<!-- The version matches Cargo.toml. The build, shown in brackets in About, goes up with every
 	     release: Sparkle compares it with the feed's to decide whether to offer an update. -->
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Raphael Obiano. Based on Sketch by Michael Shimeles.</string>
 	<key>LSMinimumSystemVersion</key>
