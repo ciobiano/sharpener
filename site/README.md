@@ -1,7 +1,7 @@
 # Sharpener site
 
-The download page for [Sharpener](https://github.com/ciobiano/sharpener): one prerendered
-SvelteKit page, built for Vercel. It self-hosts its font and loads no scripts
+The download page for [Sharpener](https://github.com/ciobiano/sharpener): two prerendered
+SvelteKit pages, the home page and `/downloads`, built for Vercel. It self-hosts its font and loads no scripts
 from other sites.
 
 The page counts visits with [Vercel Web Analytics](https://vercel.com/docs/analytics), which
@@ -15,6 +15,12 @@ records nothing.
 `https://github.com/ciobiano/sharpener/releases/latest/download/Sharpener.dmg`, the
 universal app that `scripts/release-macos.sh` builds, so the button works once the newest
 published Sharpener release includes `Sharpener.dmg`.
+
+`/downloads` lists the Mac, Windows and Linux downloads with steps for opening each the first
+time. In the browser, `src/lib/platform.ts` works out the visitor's system and processor, marks
+that card and leads with the matching build; the home page's hero button switches to the Windows
+or Linux download the same way. Without JavaScript, both pages still work and lead with the
+standard builds.
 
 ## Develop
 
@@ -30,7 +36,9 @@ npm run preview   # serves the build, including /download
 
 ## Copy and version
 
-- Headline, features, shortcuts, install section and footer: `src/routes/+page.svelte`
+- Headline, features, shortcuts and install section: `src/routes/+page.svelte`
+- The downloads page and its install steps: `src/routes/downloads/+page.svelte`
+- The top bar and footer on both pages: `src/lib/Nav.svelte` and `src/lib/Footer.svelte`
 - The demo under the hero: a recording of the app in `static/demo/`, played by
   `src/lib/demo/Showcase.svelte`. Its storyboard is
   `scripts/screenshots/src/bin/demo/script.rs`; see Video below.
