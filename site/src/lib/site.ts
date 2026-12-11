@@ -1,6 +1,6 @@
 /** `static/robots.txt` and `static/sitemap.xml` repeat this origin. */
 export const SITE_URL = 'https://sketch.rasmic.xyz';
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const REPO_URL = 'https://github.com/ciobiano/sharpener';
 export const DOWNLOAD_URL = `${REPO_URL}/releases/download/v${VERSION}/Sharpener.dmg`;
 
