@@ -1,0 +1,102 @@
+name: Sharpener CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App (macOS)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      # Fail GPU tests instead of skipping them when no adapter is found.
+      SHARPENER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install pdftoppm
+        run: brew install poppler
+      - name: Whitespace
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
+          git diff --check FETCH_HEAD HEAD
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshots/
+          retention-days: 7
+
+  site:
+    name: Download page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  package:
+    name: Package macOS test installer
+    if: github.ref == 'refs/heads/main'
+    needs: [app, site]
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      APPCAST: '0'
+      SIGN_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the universal installer
+        run: scripts/release-macos.sh
+      - name: Verify the installer
+        run: |
+          output=target/universal-apple-darwin/release
+          hdiutil verify "$output/Sharpener.dmg"
+          app="$output/Sharpener.app"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = Sharpener
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/sharpener"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/sharpener-mcp"
+          # Agents set up for 1.0.0 run the bridge by its old name.
+          test "$(readlink "$app/Contents/MacOS/sketch-rs-mcp")" = sharpener-mcp
+          codesign --verify --deep --strict "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sharpener-macOS-local-test
+          path: target/universal-apple-darwin/release/Sharpener.dmg
+          if-no-files-found: error
+          retention-days: 14
