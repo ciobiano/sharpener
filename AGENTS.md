@@ -17,8 +17,8 @@ symlinks in `.claude/skills/`.
 ## This repo
 
 This repo is Sharpener, a native Rust infinite canvas built on wgpu, winit and
-egui, plus its download page in `site/`, a single prerendered SvelteKit page
-built for Vercel. The README covers building, running and testing the app, and
+egui, plus its download site in `site/`: a home page and a downloads page,
+prerendered with SvelteKit and built for Vercel. The README covers building, running and testing the app, and
 `site/README.md` covers the page and its image pipeline.
 
 The GitHub repo is `ciobiano/sharpener`, owned by Raphael Obiano (`ciobiano`).
@@ -58,7 +58,7 @@ The owner's checkout is `~/Developer/sketch`.
   and gets an entry in `THIRD_PARTY.md`.
 - Commit subjects follow the existing style: `feat(scope): …`,
   `fix(scope): …`, `docs: …`.
-- The download page stays one fast page. Its only analytics is Vercel Web
+- The download site stays small and fast. Its only analytics is Vercel Web
   Analytics, which sets no cookies, collects no personal data and loads from
   the site's own domain. Add no other analytics, tracking or third-party
   requests; that is why the page bundles its font from

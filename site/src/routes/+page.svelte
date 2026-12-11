@@ -1,7 +1,10 @@
 <!-- Layout and styles from the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/routes/+page.svelte). -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import Footer from '#lib/Footer.svelte';
 	import Logo from '#lib/Logo.svelte';
+	import Nav from '#lib/Nav.svelte';
 	import AgentCard from '#lib/cards/AgentCard.svelte';
 	import AutoLayoutCard from '#lib/cards/AutoLayoutCard.svelte';
 	import FilesCard from '#lib/cards/FilesCard.svelte';
@@ -10,13 +13,11 @@
 	import StickiesCard from '#lib/cards/StickiesCard.svelte';
 	import Showcase from '#lib/demo/Showcase.svelte';
 	import { reveal } from '#lib/motion.svelte.js';
-	import { theme } from '#lib/theme.svelte.js';
+	import { detect, packageFor, type Package } from '#lib/platform.js';
 	import {
 		ARCH,
 		DESCRIPTION,
 		JSON_LD,
-		LINUX_ARM64_URL,
-		LINUX_X86_64_URL,
 		MIN_MACOS,
 		NAME,
 		OG_IMAGE,
@@ -24,12 +25,20 @@
 		REPO_URL,
 		SITE_URL,
 		TITLE,
-		VERSION,
-		WINDOWS_ARM64_URL,
-		WINDOWS_X64_URL
+		VERSION
 	} from '#lib/site.js';
 
 	const url = `${SITE_URL}/`;
+
+	// The page is prerendered for the Mac. On Windows or Linux the hero button switches to that
+	// system's download once the browser says which it is.
+	let other = $state<Package | null>(null);
+	onMount(() => {
+		detect().then((v) => {
+			const p = packageFor(v);
+			if (v.os !== 'mac' && p) other = p;
+		});
+	});
 
 	const sections = [
 		{
@@ -130,53 +139,32 @@
 	</svg>
 {/snippet}
 
-{#snippet github()}
-	<svg viewBox="0 0 16 16" aria-hidden="true">
-		<path
-			d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-		/>
-	</svg>
-{/snippet}
-
-{#snippet download()}
+{#snippet mac()}
 	<a class="download" href={resolve('/download')} data-sveltekit-reload>
 		{@render apple()}
 		Download for macOS
 	</a>
 {/snippet}
 
-<nav class="nav">
-	<div class="bar glass">
-		<a class="brand" href="#top" aria-label="{NAME}, back to top">
-			<Logo size={26} />
-			<span>{NAME}</span>
+<!-- The hero's button: the Mac download, or this computer's on Windows or Linux. -->
+{#snippet download()}
+	{#if other}
+		<a class="download" href={other.href}>
+			{@render arrow()}
+			{other.label}
 		</a>
-		<div class="links">
-			<a class="link" href="#features">Features</a>
-			<a class="link" href="#shortcuts">Shortcuts</a>
-			<a class="link" href="#install">Install</a>
-			<a class="link" href={REPO_URL}>GitHub</a>
-			<button
-				type="button"
-				class="theme"
-				aria-label="Light mode"
-				aria-pressed={theme.current === 'light'}
-				onclick={() => theme.toggle()}
-			>
-				<svg class="moon" viewBox="0 0 16 16" aria-hidden="true">
-					<path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z" />
-				</svg>
-				<svg class="sun" viewBox="0 0 16 16" aria-hidden="true">
-					<circle cx="8" cy="8" r="3" />
-					<path
-						d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"
-					/>
-				</svg>
-			</button>
-			<a class="pill" href={resolve('/download')} data-sveltekit-reload>Download</a>
-		</div>
-	</div>
-</nav>
+	{:else}
+		{@render mac()}
+	{/if}
+{/snippet}
+
+{#snippet arrow()}
+	<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
+		<path d="M8 2.5v8.5M4.5 7.5 8 11l3.5-3.5M3 13.5h10" />
+	</svg>
+{/snippet}
+
+<Nav />
 
 <main id="top">
 	<header class="hero">
@@ -188,8 +176,18 @@
 		</p>
 		<div class="cta">
 			{@render download()}
-			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later</p>
-			<p class="meta"><a class="link" href="#windows-linux">Also for Windows and Linux</a></p>
+			<p class="meta">
+				{#if other}
+					Free · Version {VERSION} · {other.system}, {other.kind.toLowerCase()}
+				{:else}
+					Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later
+				{/if}
+			</p>
+			<p class="meta">
+				<a class="link" href={resolve('/downloads')}>
+					{other ? 'Other computers and help installing' : 'Also for Windows and Linux'}
+				</a>
+			</p>
 		</div>
 	</header>
 
@@ -237,69 +235,18 @@
 		<div class="intro" {@attach reveal}>
 			<h2 id="install-title">Get Sharpener for Mac</h2>
 			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.</p>
-			{@render download()}
-			<p id="windows-linux" class="other">
-				Also for Windows (<a href={WINDOWS_X64_URL} aria-label="Windows x64">x64</a>,
-				<a href={WINDOWS_ARM64_URL} aria-label="Windows ARM64">ARM64</a>) and Linux
-				(<a href={LINUX_X86_64_URL} aria-label="Linux x86_64">x86_64</a>,
-				<a href={LINUX_ARM64_URL} aria-label="Linux ARM64">ARM64</a>). These builds don't update
-				themselves or export video. <a href={`${REPO_URL}#download`}>How to open them</a>
+			{@render mac()}
+			<p class="other">
+				Also for Windows and Linux. <a href={resolve('/downloads')}>All downloads and how to install</a>
 			</p>
 			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
 	</section>
 </main>
 
-<footer class="footer">
-	<div class="brand">
-		<Logo size={20} />
-		<span>{NAME}</span>
-	</div>
-	<p><a class="link" href={`${REPO_URL}#license`}>Open-source licenses</a></p>
-	<a class="link" href={REPO_URL}>
-		{@render github()}
-		GitHub
-	</a>
-</footer>
+<Footer />
 
 <style>
-	.glass {
-		background: var(--glass);
-		backdrop-filter: blur(20px) saturate(180%) brightness(106%);
-		box-shadow: var(--glass-edge);
-	}
-
-	.nav {
-		position: sticky;
-		top: 0;
-		z-index: 10;
-		max-width: 1200px;
-		margin: 0 auto;
-		padding: 8px 24px;
-	}
-
-	.bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 8px 8px 8px 16px;
-		border-radius: var(--radius-panel);
-	}
-
-	.brand {
-		display: flex;
-		align-items: center;
-		gap: 9px;
-		font: 600 15px var(--sans);
-		letter-spacing: -0.01em;
-		text-decoration: none;
-	}
-
-	.links {
-		display: flex;
-		align-items: center;
-		gap: 22px;
-	}
 
 	.link {
 		display: flex;
@@ -313,76 +260,6 @@
 
 	.link:hover {
 		color: var(--fg);
-	}
-
-	.link svg {
-		width: 15px;
-		height: 15px;
-		fill: currentColor;
-	}
-
-	.theme {
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: 32px;
-		margin-inline: -6px;
-		padding: 0;
-		border: 0;
-		border-radius: var(--radius-control);
-		background: none;
-		color: var(--muted);
-		cursor: pointer;
-		transition:
-			color 0.15s,
-			background-color 0.15s;
-	}
-
-	.theme:hover {
-		background: color-mix(in srgb, var(--fg) 8%, transparent);
-		color: var(--fg);
-	}
-
-	.theme svg {
-		grid-area: 1 / 1;
-		width: 16px;
-		height: 16px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.4;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		transition:
-			opacity 0.25s,
-			rotate 0.5s cubic-bezier(0.3, 1.4, 0.5, 1),
-			scale 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
-	}
-
-	.sun,
-	:global(:root[data-theme='light']) .moon {
-		opacity: 0;
-		rotate: -90deg;
-		scale: 0.5;
-	}
-
-	:global(:root[data-theme='light']) .sun {
-		opacity: 1;
-		rotate: 0deg;
-		scale: 1;
-	}
-
-	.pill {
-		padding: 7px 14px;
-		border-radius: var(--radius-control);
-		background: var(--raised);
-		box-shadow: var(--raised-edge);
-		font: 500 14px var(--sans);
-		text-decoration: none;
-		transition: background-color 0.15s;
-	}
-
-	.pill:hover {
-		background-color: color-mix(in srgb, var(--fg) 8%, transparent);
 	}
 
 	.hero {
@@ -474,6 +351,16 @@
 		width: 15px;
 		height: 18px;
 		fill: currentColor;
+	}
+
+	.download .arrow {
+		width: 16px;
+		height: 16px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.meta {
@@ -633,27 +520,6 @@
 		line-height: 18px;
 	}
 
-	.footer {
-		display: flex;
-		align-items: center;
-		gap: 24px;
-		max-width: 1080px;
-		margin: 0 auto;
-		padding: 32px 24px 48px;
-		border-top: 1px solid var(--line);
-	}
-
-	.footer .brand {
-		font-size: 14px;
-	}
-
-	.footer p {
-		flex: 1;
-		margin: 0;
-		color: var(--muted);
-		font-size: 13px;
-	}
-
 	@keyframes rise {
 		from {
 			opacity: 0;
@@ -684,10 +550,6 @@
 	}
 
 	@media (max-width: 640px) {
-		.links .link {
-			display: none;
-		}
-
 		.hero {
 			padding-top: 48px;
 		}
@@ -711,16 +573,6 @@
 
 		.shortcuts {
 			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.footer {
-			flex-wrap: wrap;
-			gap: 12px 24px;
-		}
-
-		.footer p {
-			flex-basis: 100%;
-			order: 3;
 		}
 	}
 </style>
