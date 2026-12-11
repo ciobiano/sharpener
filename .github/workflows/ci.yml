@@ -21,7 +21,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       # Fail GPU tests instead of skipping them when no adapter is found.
-      SKETCH_RS_REQUIRE_GPU: "1"
+      SHARPENER_REQUIRE_GPU: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -89,7 +89,10 @@ jobs:
           hdiutil verify "$output/Sharpener.dmg"
           app="$output/Sharpener.app"
           test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = Sharpener
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/sketch-rs"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/sharpener"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/sharpener-mcp"
+          # Agents set up for 1.0.0 run the bridge by its old name.
+          test "$(readlink "$app/Contents/MacOS/sketch-rs-mcp")" = sharpener-mcp
           codesign --verify --deep --strict "$app"
       - uses: actions/upload-artifact@v4
         with:
