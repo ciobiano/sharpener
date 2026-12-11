@@ -128,6 +128,10 @@ pub enum AppRequest {
     Home,
     RenameProject(String),
     New,
+    NewWindow,
+    NewTab,
+    SelectTab(u64),
+    CloseTab(u64),
     Open,
     Save,
     SaveAs,
@@ -2110,6 +2114,7 @@ impl Editor {
             }
             A::WrapInFrame => self.wrap_in_frame(),
             A::New => self.requests.push(AppRequest::New),
+            A::NewWindow => self.requests.push(AppRequest::NewWindow),
             A::Open => self.requests.push(AppRequest::Open),
             A::Save => self.requests.push(AppRequest::Save),
             A::SaveAs => self.requests.push(AppRequest::SaveAs),

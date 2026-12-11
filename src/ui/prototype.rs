@@ -27,8 +27,24 @@ pub struct Player {
 
 impl Player {
     pub fn new(doc: &Document, frame: NodeId) -> Option<Self> {
-        doc.get(frame)?.prototype.as_ref()?;
+        if !Self::can_start(doc, frame) {
+            return None;
+        }
         Self::screen(Arc::new(doc.clone()), frame, frame)
+    }
+
+    pub(super) fn can_start(doc: &Document, frame: NodeId) -> bool {
+        doc.get(frame).is_some_and(|node| {
+            node.is_frame()
+                && node.visible
+                && node.rect.w > 0.0
+                && node.rect.h > 0.0
+                && node
+                    .prototype
+                    .as_ref()
+                    .is_some_and(|flow| flow.states.get(flow.start).is_some())
+                && doc.world_rect(frame).is_some()
+        })
     }
 
     fn screen(source: Arc<Document>, entry: NodeId, frame: NodeId) -> Option<Self> {

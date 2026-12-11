@@ -50,12 +50,12 @@ pub const TOOL_GLYPH: f32 = 16.0;
 pub const ROW_GLYPH: f32 = 16.0;
 /// Height of the Home screen's header bar.
 pub const TOOLBAR_H: f32 = 56.0;
-/// Height of the window bar at the top: traffic lights, the Home tab and the project's tab.
+/// Height of the window bar at the top: traffic lights, the Dashboard tab and the project's tab.
 pub const WINDOW_BAR_H: f32 = 38.0;
 /// Traffic lights: left inset and the height of the bar they are centred in (points).
 pub const TRAFFIC_LIGHTS: (f64, f64) = (14.0, WINDOW_BAR_H as f64);
-/// Horizontal room the traffic lights need from the window's left edge.
-pub const TRAFFIC_LIGHTS_W: f32 = 76.0;
+/// Leading space for the traffic lights and the gap before the Dashboard tab.
+pub const TRAFFIC_LIGHTS_W: f32 = 88.0;
 
 pub const fn accent() -> Color32 {
     ACCENT
@@ -115,15 +115,14 @@ pub fn palette(dark: bool) -> Palette {
             icon_muted: Color32::from_gray(0xb8),
         }
     } else {
-        let border = Color32::from_gray(0xe5);
+        let border = Color32::from_gray(0xe9);
         Palette {
             window: Color32::WHITE,
             sidebar: Color32::from_gray(0xfa),
             inspector: Color32::WHITE,
             control: Color32::from_rgb(0xf4, 0xf4, 0xf5),
-            // Darker than the separators: a field's edge must show against white and the
-            // #f4 control fill (the separator's #e5 is 1.2:1 against white).
-            control_border: Color32::from_gray(0xc8),
+            // Keep field edges stronger than the separators.
+            control_border: Color32::from_gray(0xd2),
             field: Color32::WHITE,
             text: Color32::from_gray(0x0a),
             primary: Color32::from_rgb(0x14, 0x47, 0xe6),

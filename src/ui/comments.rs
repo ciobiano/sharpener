@@ -1428,6 +1428,19 @@ fn route(ed: &mut Editor, thread_id: &str) {
     }
 }
 
+fn recipients_connected(ed: &Editor, recipients: &[String]) -> bool {
+    !recipients.is_empty()
+        && !ed.comments.connected_agents.is_empty()
+        && recipients.iter().all(|id| {
+            id == comments::ANY_AGENT
+                || ed
+                    .comments
+                    .connected_agents
+                    .iter()
+                    .any(|agent| &agent.id == id)
+        })
+}
+
 /// What [`send_pending`] did.
 #[derive(Debug, Default, PartialEq)]
 struct Sent {
@@ -1538,7 +1551,9 @@ fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>)
     if n == 0 {
         return;
     }
-    let who = agent_names(ed, &pending_recipients(ed, &pending));
+    let recipients = pending_recipients(ed, &pending);
+    let who = agent_names(ed, &recipients);
+    let connected = recipients_connected(ed, &recipients);
     egui::Area::new(Id::new("comment-send-bar"))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_TOP)
@@ -1577,9 +1592,23 @@ fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>)
                         .stroke(Stroke::NONE)
                         .corner_radius(theme::CONTROL_RADIUS)
                         .min_size(vec2(64.0, 26.0));
+                        if !connected && !recipients.is_empty() {
+                            ui.label(
+                                RichText::new(if ed.comments.connected_agents.is_empty() {
+                                    "No agent connected"
+                                } else {
+                                    "Some recipients offline"
+                                })
+                                .color(p.secondary),
+                            );
+                        }
                         if ui
-                            .add(send)
-                            .on_hover_text("Send them all to the agent now, as one message")
+                            .add_enabled(
+                                !ed.comments.connected_agents.is_empty() || recipients.is_empty(),
+                                send,
+                            )
+                            .on_hover_text("Offline recipients stay queued")
+                            .on_disabled_hover_text("Comments stay queued until an agent connects")
                             .clicked()
                         {
                             acts.push(Act::SendPending);

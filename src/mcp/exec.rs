@@ -321,7 +321,7 @@ pub fn call_as(host: &mut dyn Host, name: &str, args: &Value, client: Option<&st
 }
 
 /// Projects match by manifest id, name or folder path.
-fn find_project(store: &Store, key: &str) -> Result<PathBuf, String> {
+pub(crate) fn find_project(store: &Store, key: &str) -> Result<PathBuf, String> {
     let key = key.trim().trim_start_matches("/file/");
     let p = Path::new(key);
     if p.is_absolute() && p.join(crate::project::MANIFEST).is_file() {

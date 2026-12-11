@@ -1,4 +1,4 @@
-//! The Library tab: reusable shapes with vector previews; click to insert, add the selection,
+//! The Flow Library tab: reusable shapes with vector previews; click to insert, add the selection,
 //! rename or delete items.
 
 use super::UiState;
@@ -16,6 +16,7 @@ pub struct LibraryUi {
     /// The library changed and should be saved.
     pub dirty: bool,
     pub renaming: Option<(String, String)>,
+    query: String,
     previews: HashMap<String, (usize, egui::Mesh)>,
 }
 
@@ -73,7 +74,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         let can_add = !ed.top_selection().is_empty();
         if ui
             .add_enabled(can_add, egui::Button::new("+ Add selection"))
-            .on_hover_text("Save the selected layers as a reusable item")
+            .on_hover_text("Save the selected layers to the Flow Library")
             .clicked()
         {
             let ids = ed.top_selection();
@@ -96,10 +97,24 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         );
         return;
     }
+    if lib.library.items.len() >= 8 || !lib.query.is_empty() {
+        super::workspace::search_field(ui, &mut lib.query, "Search Flow Library");
+    }
+    let query = lib.query.trim().to_lowercase();
     let cols = ((ui.available_width() + 6.0) / (TILE + 6.0))
         .floor()
         .max(1.0) as usize;
-    let items = lib.library.items.clone();
+    let items: Vec<_> = lib
+        .library
+        .items
+        .iter()
+        .filter(|item| item.name.to_lowercase().contains(&query))
+        .cloned()
+        .collect();
+    if items.is_empty() {
+        ui.label("No matching library items");
+        return;
+    }
     let mut remove = None;
     egui::ScrollArea::vertical()
         .id_salt("library")
@@ -113,7 +128,15 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                             ui.set_width(TILE);
                             let (rect, resp) = ui
                                 .allocate_exact_size(egui::vec2(TILE, TILE), egui::Sense::click());
-                            let bg = if resp.hovered() { p.hover } else { p.control };
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    format!("Insert {}", it.name),
+                                )
+                            });
+                            let interactive = resp.hovered() || resp.has_focus();
+                            let bg = if interactive { p.hover } else { p.control };
                             ui.painter().rect_filled(rect, theme::CARD_RADIUS, bg);
                             ui.painter().rect_stroke(
                                 rect,
@@ -133,6 +156,21 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                             let mut m = entry.1.clone();
                             m.translate(rect.min.to_vec2());
                             ui.painter().add(egui::Shape::mesh(m));
+                            if interactive {
+                                let badge = egui::Rect::from_min_size(
+                                    rect.right_bottom() - egui::vec2(58.0, 24.0),
+                                    egui::vec2(52.0, 18.0),
+                                );
+                                ui.painter()
+                                    .rect_filled(badge, theme::CONTROL_RADIUS, p.popover);
+                                ui.painter().text(
+                                    badge.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    "Insert",
+                                    theme::medium(theme::SECONDARY),
+                                    p.text,
+                                );
+                            }
                             let renaming =
                                 lib.renaming.as_ref().is_some_and(|(id, _)| *id == it.id);
                             if renaming {
@@ -171,7 +209,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                                     lib.renaming = Some((it.id.clone(), it.name.clone()));
                                     ui.close();
                                 }
-                                if ui.button("Remove from library").clicked() {
+                                if ui.button("Remove from Flow Library").clicked() {
                                     remove = Some(it.id.clone());
                                     ui.close();
                                 }

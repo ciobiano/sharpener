@@ -31,6 +31,7 @@ pub enum Action {
     Nudge(f64, f64),
     WrapInFrame,
     New,
+    NewWindow,
     Open,
     Save,
     SaveAs,
@@ -136,7 +137,6 @@ fn bindings() -> Vec<(Key, Chord, Action, &'static str)> {
         (Char('s'), PLAIN, A::Tool(Tool::Sticky), "Sticky note"),
         (Char('k'), PLAIN, A::Tool(Tool::Laser), "Laser pointer"),
         (Char('c'), PLAIN, A::Tool(Tool::Comment), "Comment"),
-        (Char('g'), PLAIN, A::Tool(Tool::Generate), "Generate image"),
         (Char('1'), PLAIN, A::Tool(Tool::Select), "Move tool"),
         (Char('2'), PLAIN, A::Tool(Tool::Rect), "Rectangle tool"),
         (Char('3'), PLAIN, A::Tool(Tool::Diamond), "Diamond tool"),
@@ -238,6 +238,7 @@ fn bindings() -> Vec<(Key, Chord, Action, &'static str)> {
         (Up, SHIFT, A::Nudge(0.0, -10.0), "Nudge up 10"),
         (Down, SHIFT, A::Nudge(0.0, 10.0), "Nudge down 10"),
         (Char('n'), CMD, A::New, "New project"),
+        (Char('n'), CMD_SHIFT, A::NewWindow, "New window"),
         (Char('o'), CMD, A::Open, "Import file…"),
         (Char('s'), CMD, A::Save, "Save now"),
         (Char('s'), CMD_SHIFT, A::SaveAs, "Duplicate project"),
@@ -399,6 +400,7 @@ pub fn category(a: Action) -> &'static str {
     match a {
         A::Tool(_) => "Tools",
         A::New
+        | A::NewWindow
         | A::Open
         | A::Save
         | A::SaveAs
@@ -499,6 +501,7 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
             "File",
             vec![
                 I("New Project", A::New),
+                I("New Window", A::NewWindow),
                 I("Import…", A::Open),
                 I("Place Image…", A::PlaceImage),
                 S,
@@ -624,6 +627,7 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
             "Tools",
             super::Tool::ALL
                 .iter()
+                .filter(|&&tool| tool != Tool::Generate)
                 .map(|t| I(t.label(), A::Tool(*t)))
                 .collect(),
         ),

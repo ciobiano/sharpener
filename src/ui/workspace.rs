@@ -41,7 +41,7 @@ enum LeftTab {
     #[default]
     Design,
     Theme,
-    Assets,
+    Library,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -84,12 +84,12 @@ pub struct WorkspaceUi {
 
 impl WorkspaceUi {
     pub fn show_assets(&mut self) {
-        self.left_tab = LeftTab::Assets;
+        self.left_tab = LeftTab::Library;
         self.collapsed = false;
     }
 
-    pub(super) fn assets_open(&self) -> bool {
-        self.left_tab == LeftTab::Assets && !self.collapsed
+    pub(super) fn library_open(&self) -> bool {
+        self.left_tab == LeftTab::Library && !self.collapsed
     }
 
     pub(super) fn show_layers(&mut self) {
@@ -114,8 +114,7 @@ impl WorkspaceUi {
     }
 }
 
-/// The strip above everything: the traffic lights, the pinned Home tab and the open
-/// project's tab. Closing the project's tab goes Home, as the Home tab does.
+/// The window controls, Dashboard, and project tabs share one row.
 pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
     let p = theme::pal(ui);
     egui::Panel::top("window-bar")
@@ -135,11 +134,77 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if home_tab(ui, home).clicked() && !home {
+                    let dashboard_tab = dashboard_tab(ui, home);
+                    if dashboard_tab.clicked() && !home {
+                        let existing = st.project_tabs.iter().find(|(_, _, home)| *home);
+                        ed.requests.push(
+                            existing.map_or(AppRequest::NewTab, |(id, _, _)| {
+                                AppRequest::SelectTab(*id)
+                            }),
+                        );
+                    }
+                    dashboard_tab.context_menu(|ui| {
+                        if ui.button("New Window").clicked() {
+                            ed.run(Action::NewWindow);
+                            ui.close();
+                        }
+                    });
+                    let tabs = &st.project_tabs;
+                    if tabs.is_empty()
+                        && !home
+                        && project_tab(ui, project_label(ed, st), TAB_W, true).1
+                    {
                         ed.run(Action::Home);
                     }
-                    if !home && project_tab(ui, project_label(ed, st)) {
-                        ed.run(Action::Home);
+                    if !home || tabs.len() > 1 {
+                        let available = (ui.available_width() - TAB_H - 4.0).max(0.0);
+                        let overflow = tabs.len() as f32 * (84.0 + 2.0) > available;
+                        let width = if overflow {
+                            (available - TAB_H - 4.0).clamp(0.0, TAB_W)
+                        } else {
+                            (available / tabs.len().max(1) as f32 - 2.0).clamp(84.0, TAB_W)
+                        };
+                        for (id, label, _) in tabs {
+                            let active = *id == st.active_project_tab;
+                            if overflow && !active {
+                                continue;
+                            }
+                            ui.push_id(*id, |ui| {
+                                let (selected, closed) = project_tab(ui, label, width, active);
+                                if closed {
+                                    ed.requests.push(AppRequest::CloseTab(*id));
+                                } else if selected && !active {
+                                    ed.requests.push(AppRequest::SelectTab(*id));
+                                }
+                            });
+                        }
+                        if overflow {
+                            let menu = theme::icon_button(ui, Icon::ChevronDown, TAB_H, false);
+                            menu.widget_info(|| {
+                                WidgetInfo::labeled(WidgetType::Button, true, "All project tabs")
+                            });
+                            let menu = menu.on_hover_text("All project tabs");
+                            egui::Popup::menu(&menu).show(|ui| {
+                                for (id, label, _) in tabs {
+                                    ui.push_id(*id, |ui| {
+                                        if ui
+                                            .selectable_label(*id == st.active_project_tab, label)
+                                            .clicked()
+                                        {
+                                            ed.requests.push(AppRequest::SelectTab(*id));
+                                            ui.close();
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                        let plus = theme::icon_button(ui, Icon::Plus, TAB_H, false);
+                        plus.widget_info(|| {
+                            WidgetInfo::labeled(WidgetType::Button, true, "Open another project")
+                        });
+                        if plus.on_hover_text("Open another project").clicked() {
+                            ed.requests.push(AppRequest::NewTab);
+                        }
                     }
                 },
             );
@@ -148,10 +213,10 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
         });
 }
 
-fn home_tab(ui: &mut Ui, selected: bool) -> Response {
+fn dashboard_tab(ui: &mut Ui, selected: bool) -> Response {
     let p = theme::pal(ui);
     let (rect, resp) = ui.allocate_exact_size(vec2(32.0, TAB_H), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, "Home"));
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, "Dashboard"));
     tab_frame(ui, rect, selected, resp.hovered());
     let fg = if selected || resp.hovered() {
         p.text
@@ -160,28 +225,31 @@ fn home_tab(ui: &mut Ui, selected: bool) -> Response {
     };
     let glyph = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::TOOL_GLYPH));
     theme::paint_icon(ui.painter(), glyph, Icon::Dashboard, fg);
-    resp.on_hover_text("Home")
+    resp.on_hover_text("Dashboard")
 }
 
-/// The open project's tab. Returns whether its close button was clicked.
-fn project_tab(ui: &mut Ui, name: &str) -> bool {
+/// Returns whether the tab body or its close button was clicked.
+fn project_tab(ui: &mut Ui, name: &str, width: f32, active: bool) -> (bool, bool) {
     let p = theme::pal(ui);
-    let width = TAB_W.min(ui.available_width());
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, TAB_H), Sense::hover());
-    tab_frame(ui, rect, true, false);
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(width.min(ui.available_width()), TAB_H), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, name));
+    tab_frame(ui, rect, active, resp.hovered());
     let close = Rect::from_center_size(
         pos2(rect.right() - 4.0 - 9.0, rect.center().y),
         egui::Vec2::splat(18.0),
     );
+    let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0));
+    theme::paint_icon(ui.painter(), icon, Icon::Page, p.icon_muted);
     let label = one_line(
         ui,
         name,
         egui::FontId::proportional(theme::CONTROL_LABEL),
-        p.text,
-        close.left() - rect.left() - 14.0,
+        if active { p.text } else { p.secondary },
+        close.left() - rect.left() - 32.0,
     );
     ui.painter().galley(
-        pos2(rect.left() + 10.0, rect.center().y - label.size().y / 2.0),
+        pos2(rect.left() + 28.0, rect.center().y - label.size().y / 2.0),
         label,
         p.text,
     );
@@ -198,8 +266,10 @@ fn project_tab(ui: &mut Ui, name: &str) -> bool {
         Icon::Close,
         if x.hovered() { p.text } else { p.icon_muted },
     );
-    resp.on_hover_text(name);
-    x.on_hover_text("Close tab").clicked()
+    (
+        resp.on_hover_text(name).clicked(),
+        x.on_hover_text("Close tab").clicked(),
+    )
 }
 
 fn tab_frame(ui: &Ui, rect: Rect, selected: bool, hovered: bool) {
@@ -210,7 +280,14 @@ fn tab_frame(ui: &Ui, rect: Rect, selected: bool, hovered: bool) {
         ui.painter().rect_stroke(
             rect,
             theme::TRACK_RADIUS,
-            Stroke::new(1.0, p.control_border),
+            Stroke::new(
+                1.0,
+                if ui.visuals().dark_mode {
+                    p.control_border
+                } else {
+                    p.separator
+                },
+            ),
             StrokeKind::Inside,
         );
     } else if hovered && !touch_active(ui) {
@@ -506,7 +583,7 @@ fn left_header(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     ui.add_space(theme::SECTION_GAP);
 }
 
-fn start_preview(ed: &mut Editor, st: &mut UiState) {
+fn preview_start_frame(ed: &Editor) -> Option<crate::model::NodeId> {
     let selected = ed
         .selection
         .first()
@@ -517,10 +594,14 @@ fn start_preview(ed: &mut Editor, st: &mut UiState) {
             .and_then(|node| node.prototype.as_ref())
             .is_some_and(|flow| flow.flow_start)
     });
-    st.player = designated
+    designated
         .chain(selected)
         .chain(ed.doc.root.iter().copied())
-        .find_map(|id| super::prototype::Player::new(&ed.doc, id));
+        .find(|&id| super::prototype::Player::can_start(&ed.doc, id))
+}
+
+fn start_preview(ed: &mut Editor, st: &mut UiState, start: Option<crate::model::NodeId>) {
+    st.player = start.and_then(|id| super::prototype::Player::new(&ed.doc, id));
     if st.player.is_some() {
         st.preview = true;
         return;
@@ -584,10 +665,10 @@ fn left_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState, compact: bool) {
         ui,
         "navigator-tabs",
         &mut tab,
-        &["Design", "Theme", "Assets"],
+        &["Design", "Theme", "Flow Library"],
         st.reduced_motion,
     );
-    st.workspace.left_tab = [LeftTab::Design, LeftTab::Theme, LeftTab::Assets][tab];
+    st.workspace.left_tab = [LeftTab::Design, LeftTab::Theme, LeftTab::Library][tab];
     ui.add_space(theme::SECTION_GAP);
     horizontal_rule(ui);
     ui.add_space(theme::SECTION_GAP);
@@ -618,7 +699,7 @@ fn left_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState, compact: bool) {
             layers(&mut body, ed, st, compact);
         }
         LeftTab::Theme => inspector::tokens_panel(&mut body, ed),
-        LeftTab::Assets => library::panel(&mut body, ed, st),
+        LeftTab::Library => library::panel(&mut body, ed, st),
     }
     group(ui, footer, Layout::left_to_right(Align::Center), |ui| {
         let p = theme::pal(ui);
@@ -679,6 +760,7 @@ pub(super) fn search_field(ui: &mut Ui, query: &mut String, hint: &str) {
 
 fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     let mut tab = st.workspace.right_tab as usize;
+    let preview = preview_start_frame(ed);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         ui.scope(|ui| {
@@ -693,10 +775,15 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let share = ui.add(
-                button_with_icon(ui, Icon::Share, RichText::new("Share"))
+                button_with_icon(ui, Icon::Share, RichText::new("Export & Copy"))
                     .min_size(vec2(0.0, CONTROL_H)),
             );
             egui::Popup::menu(&share).show(|ui| {
+                if ui.button("Export settings…").clicked() {
+                    tab = RightTab::Style as usize;
+                    st.reveal_export = true;
+                    ui.close();
+                }
                 super::menu_item(ui, ed, "Save a copy…", Action::SaveAs);
                 super::menu_item(ui, ed, "Copy as PNG", Action::CopyAsPng);
                 super::menu_item(ui, ed, "Copy as SVG", Action::CopyAsSvg);
@@ -708,8 +795,13 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                     ui.close();
                 }
             });
-            if icon_control(ui, Icon::Play, "Preview", false, false, st.reduced_motion).clicked() {
-                start_preview(ed, st);
+            let label = if preview.is_some() {
+                "Play prototype"
+            } else {
+                "Preview canvas"
+            };
+            if icon_control(ui, Icon::Play, label, false, false, st.reduced_motion).clicked() {
+                start_preview(ed, st, preview);
                 ui.ctx().request_repaint();
             }
         });
@@ -1026,6 +1118,21 @@ fn icon_control(
 }
 
 fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced: bool) {
+    if tool == Tool::Generate {
+        if icon_control(
+            ui,
+            Icon::Image,
+            "Place Image (9) · Image generation unavailable",
+            false,
+            framed,
+            reduced,
+        )
+        .clicked()
+        {
+            ed.run(Action::PlaceImage);
+        }
+        return;
+    }
     let label = format!("{} ({})", tool.label(), tool.shortcut());
     if icon_control(
         ui,
@@ -1042,6 +1149,10 @@ fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced:
 }
 
 fn tool_menu_item(ui: &mut Ui, ed: &mut Editor, tool: Tool) {
+    if tool == Tool::Generate {
+        super::menu_item(ui, ed, "Place Image…", Action::PlaceImage);
+        return;
+    }
     let action = Action::Tool(tool);
     if ui
         .add(

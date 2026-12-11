@@ -920,7 +920,10 @@ fn sketch_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
 /// Export settings and button, like Figma's Export section.
 fn export_section(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     use crate::io::export::{Format, Scope};
-    ui.label(title_text("Export"));
+    let heading = ui.label(title_text("Export"));
+    if std::mem::take(&mut st.reveal_export) {
+        heading.scroll_to_me(Some(egui::Align::TOP));
+    }
     let spec = &mut st.export;
     ui.horizontal(|ui| {
         let fmts: Vec<(Format, &str)> = Format::ALL
