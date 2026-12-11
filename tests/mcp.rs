@@ -748,6 +748,43 @@ async fn http_rejects_browsers_and_unknown_routes() {
     running.stop();
 }
 
+/// DNS rebinding guard: a page on another domain that resolves to 127.0.0.1 reaches the
+/// socket, but its requests carry that domain in `Host`. Only loopback names get through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http_rejects_non_loopback_host_headers() {
+    let (running, _worker) = spawn_app();
+    let port = running.port;
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+    let http = reqwest::Client::new();
+    let status = |host: String| {
+        let req = http
+            .post(&url)
+            .header("host", host)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(init);
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+    for host in [
+        format!("evil.example:{port}"),
+        "evil.example".to_string(),
+        format!("127.0.0.1.evil.example:{port}"),
+        format!("localhost.evil.example:{port}"),
+        format!("192.168.1.10:{port}"),
+    ] {
+        assert_eq!(status(host.clone()).await, 403, "Host: {host}");
+    }
+    for host in [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ] {
+        assert_eq!(status(host.clone()).await, 200, "Host: {host}");
+    }
+    running.stop();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stdio_bridge_relays_to_the_app() {
     let (running, _worker) = spawn_app();
