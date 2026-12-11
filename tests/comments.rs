@@ -183,6 +183,73 @@ fn an_agent_finds_feedback_fixes_it_and_resolves_it() {
     assert_eq!(basic["openCommentThreads"], 1);
 }
 
+/// Held comments the agent has not read stay held when it replies, reacts or resolves.
+#[test]
+fn only_reading_a_thread_picks_up_its_held_comments() {
+    let mut h = host();
+    let (_, t) = board(&mut h);
+    let me = h.ed.me.clone();
+    let late =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("and make it blue"), 2_000)
+            .unwrap();
+    h.ed.comments.set_pending(&t, &late, true);
+    call(
+        &mut h,
+        "reply_to_comment_thread",
+        json!({"commentThreadId": t, "text": "done"}),
+    );
+    call(
+        &mut h,
+        "set_comment_reaction",
+        json!({"commentThreadId": t, "emoji": "👍"}),
+    );
+    call(
+        &mut h,
+        "set_comment_thread_status",
+        json!({"commentThreadId": t, "status": "resolved"}),
+    );
+    assert_eq!(h.ed.comments.pending(), vec![(t.clone(), late.clone())]);
+    call(&mut h, "get_comment_thread", json!({"commentThreadId": t}));
+    assert!(h.ed.comments.pending().is_empty());
+}
+
+/// One agent reading a thread leaves the comments held for another agent alone.
+#[test]
+fn reading_a_thread_clears_only_comments_for_that_agent() {
+    let mut h = host();
+    let (_, t) = board(&mut h);
+    let me = h.ed.me.clone();
+    h.ed.comments
+        .connected_agents
+        .push(Author::agent(Some("Codex")));
+    h.ed.comments
+        .connected_agents
+        .push(Author::agent(Some("claude-code")));
+    let for_claude =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("@Claude Code darker"), 2_000)
+            .unwrap();
+    let for_codex =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("@Codex swap the icon"), 3_000)
+            .unwrap();
+    h.ed.comments.set_pending(&t, &for_claude, true);
+    h.ed.comments.set_pending(&t, &for_codex, true);
+    call(&mut h, "get_comment_thread", json!({"commentThreadId": t}));
+    assert_eq!(
+        h.ed.comments.pending(),
+        vec![(t.clone(), for_codex.clone())]
+    );
+    call_as(
+        &mut h,
+        "get_comment_thread",
+        json!({"commentThreadId": t}),
+        Some("codex-mcp-client"),
+    );
+    assert!(h.ed.comments.pending().is_empty());
+}
+
 #[test]
 fn attachments_reach_the_agent_and_comments_are_saved() {
     let mut h = host();

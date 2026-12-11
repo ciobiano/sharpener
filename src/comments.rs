@@ -179,6 +179,25 @@ fn is_agent(id: &str) -> bool {
     id == ANY_AGENT || id.starts_with("agent:")
 }
 
+/// Whether two agent ids (or [`ANY_AGENT`]) can be the same agent. A listener's name and
+/// the MCP client name it works through often differ in suffix only: `agent:codex` and
+/// `agent:codex-mcp-client`. An unnamed client (`agent:unknown`) could be anyone.
+pub fn same_agent(a: &str, b: &str) -> bool {
+    if a == ANY_AGENT || b == ANY_AGENT {
+        return true;
+    }
+    let (a, b) = (
+        a.strip_prefix("agent:").unwrap_or(a),
+        b.strip_prefix("agent:").unwrap_or(b),
+    );
+    if a == b || a == "unknown" || b == "unknown" {
+        return true;
+    }
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    long.strip_prefix(short)
+        .is_some_and(|rest| rest.starts_with('-'))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub id: String,
@@ -330,6 +349,14 @@ impl Comments {
 
     /// Messages waiting to be sent to agents, as (thread id, message id), oldest first.
     pub fn pending(&self) -> Vec<(String, String)> {
+        // Runs every frame: when nothing is held, don't allocate or sort.
+        if !self
+            .threads
+            .iter()
+            .any(|t| t.messages.iter().any(|m| m.pending))
+        {
+            return Vec::new();
+        }
         // Ties (same millisecond) keep the order the comments were written in.
         let mut v: Vec<(u64, usize, usize, String, String)> = self
             .threads
@@ -356,9 +383,72 @@ impl Comments {
         }
     }
 
-    /// An agent picked the thread up: nothing in it is waiting any more. Returns whether
+    /// Who message `i` of `thread` goes to, as ids a listener can claim. A message that
+    /// names agents goes to exactly those. Otherwise it follows the agents already in the
+    /// thread, but an agent's author id comes from its MCP client name, which can differ
+    /// from the name its listener registered under. So each such id is replaced by the
+    /// connected listener it matches ([`same_agent`]), or [`ANY_AGENT`] when no single
+    /// listener does. With no listener connected the ids stay as they are.
+    pub fn recipients(&self, thread: &str, i: usize) -> Vec<String> {
+        let Some(t) = self.thread(thread) else {
+            return Vec::new();
+        };
+        let raw = t.agent_recipients(i);
+        let named = t
+            .messages
+            .get(i)
+            .is_some_and(|m| m.mentions.iter().any(|x| is_agent(x)));
+        if named || self.connected_agents.is_empty() {
+            return raw;
+        }
+        let mut v: Vec<String> = Vec::new();
+        for id in raw {
+            let mapped = if id == ANY_AGENT || self.connected_agents.iter().any(|a| a.id == id) {
+                id
+            } else {
+                let mut hits = self
+                    .connected_agents
+                    .iter()
+                    .filter(|a| same_agent(&a.id, &id));
+                match (hits.next(), hits.next()) {
+                    (Some(a), None) => a.id.clone(),
+                    _ => ANY_AGENT.to_string(),
+                }
+            };
+            if !v.contains(&mapped) {
+                v.push(mapped);
+            }
+        }
+        v
+    }
+
+    /// The agent `reader` read the thread: the held messages meant for it (or for any
+    /// agent) stop waiting. Held messages for other agents keep waiting, and so do
+    /// messages written after the read. Returns whether anything changed.
+    pub fn clear_pending(&mut self, thread: &str, reader: &str) -> bool {
+        let read: Vec<usize> = match self.thread(thread) {
+            Some(t) => (0..t.messages.len())
+                .filter(|&i| t.messages[i].pending)
+                .filter(|&i| {
+                    self.recipients(thread, i)
+                        .iter()
+                        .any(|r| same_agent(r, reader))
+                })
+                .collect(),
+            None => return false,
+        };
+        let Ok(t) = self.thread_mut(thread) else {
+            return false;
+        };
+        for &i in &read {
+            t.messages[i].pending = false;
+        }
+        !read.is_empty()
+    }
+
+    /// Nothing in the thread is waiting any more (it was resolved). Returns whether
     /// anything changed.
-    pub fn clear_pending(&mut self, thread: &str) -> bool {
+    pub fn drop_pending(&mut self, thread: &str) -> bool {
         let Ok(t) = self.thread_mut(thread) else {
             return false;
         };
