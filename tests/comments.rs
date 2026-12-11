@@ -183,6 +183,73 @@ fn an_agent_finds_feedback_fixes_it_and_resolves_it() {
     assert_eq!(basic["openCommentThreads"], 1);
 }
 
+/// Held comments the agent has not read stay held when it replies, reacts or resolves.
+#[test]
+fn only_reading_a_thread_picks_up_its_held_comments() {
+    let mut h = host();
+    let (_, t) = board(&mut h);
+    let me = h.ed.me.clone();
+    let late =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("and make it blue"), 2_000)
+            .unwrap();
+    h.ed.comments.set_pending(&t, &late, true);
+    call(
+        &mut h,
+        "reply_to_comment_thread",
+        json!({"commentThreadId": t, "text": "done"}),
+    );
+    call(
+        &mut h,
+        "set_comment_reaction",
+        json!({"commentThreadId": t, "emoji": "👍"}),
+    );
+    call(
+        &mut h,
+        "set_comment_thread_status",
+        json!({"commentThreadId": t, "status": "resolved"}),
+    );
+    assert_eq!(h.ed.comments.pending(), vec![(t.clone(), late.clone())]);
+    call(&mut h, "get_comment_thread", json!({"commentThreadId": t}));
+    assert!(h.ed.comments.pending().is_empty());
+}
+
+/// One agent reading a thread leaves the comments held for another agent alone.
+#[test]
+fn reading_a_thread_clears_only_comments_for_that_agent() {
+    let mut h = host();
+    let (_, t) = board(&mut h);
+    let me = h.ed.me.clone();
+    h.ed.comments
+        .connected_agents
+        .push(Author::agent(Some("Codex")));
+    h.ed.comments
+        .connected_agents
+        .push(Author::agent(Some("claude-code")));
+    let for_claude =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("@Claude Code darker"), 2_000)
+            .unwrap();
+    let for_codex =
+        h.ed.comments
+            .reply(&t, &me, Draft::text("@Codex swap the icon"), 3_000)
+            .unwrap();
+    h.ed.comments.set_pending(&t, &for_claude, true);
+    h.ed.comments.set_pending(&t, &for_codex, true);
+    call(&mut h, "get_comment_thread", json!({"commentThreadId": t}));
+    assert_eq!(
+        h.ed.comments.pending(),
+        vec![(t.clone(), for_codex.clone())]
+    );
+    call_as(
+        &mut h,
+        "get_comment_thread",
+        json!({"commentThreadId": t}),
+        Some("codex-mcp-client"),
+    );
+    assert!(h.ed.comments.pending().is_empty());
+}
+
 #[test]
 fn attachments_reach_the_agent_and_comments_are_saved() {
     let mut h = host();
@@ -495,4 +562,75 @@ fn comment_tool_clicks_to_comment_and_drags_to_pan() {
         "the canvas follows the pointer: {moved:?}"
     );
     assert_eq!(e.tool, Tool::Comment, "still commenting");
+}
+
+/// An agent can reply and close the thread in one call, and a pushed comment carries what
+/// the agent needs to start: the text, who wrote it, the layer and the replies before it.
+#[test]
+fn reply_can_resolve_and_briefs_carry_the_comment() {
+    let mut h = host();
+    let (button, t) = board(&mut h);
+    let me = h.ed.me.clone();
+    for (i, text) in ["first", "second", "third"].iter().enumerate() {
+        h.ed.comments
+            .reply(&t, &me, Draft::text(text), 2_000 + i as u64)
+            .unwrap();
+    }
+    let last =
+        h.ed.comments
+            .thread(&t)
+            .unwrap()
+            .messages
+            .last()
+            .unwrap()
+            .id
+            .clone();
+    let b = mcp::comments::brief(&h.ed, &t, &last).unwrap();
+    assert_eq!(b.author, "Ann");
+    assert_eq!(b.text, "third");
+    assert_eq!(b.page, "Page 1");
+    assert_eq!(b.node_name.as_deref(), Some("Button"));
+    assert!(
+        b.node_id
+            .as_deref()
+            .unwrap()
+            .ends_with(&button.0.to_string())
+    );
+    assert_eq!(
+        b.earlier,
+        [
+            "Ann: @agent make this button blue",
+            "Ann: first",
+            "Ann: second"
+        ]
+    );
+    assert!(!b.older);
+    assert!(mcp::comments::brief(&h.ed, &t, "nope").is_none());
+
+    let e = exec::call_as(
+        &mut h,
+        "reply_to_comment_thread",
+        &json!({"commentThreadId": t, "text": "Done", "resolve": "yes"}),
+        Some("claude-code"),
+    )
+    .unwrap_err();
+    assert!(e.contains("true or false"), "{e}");
+    let r = call(
+        &mut h,
+        "reply_to_comment_thread",
+        json!({"commentThreadId": t, "text": "Done, it is blue", "resolve": true}),
+    );
+    assert_eq!(r["status"], "resolved");
+    let th = h.ed.comments.thread(&t).unwrap();
+    assert_eq!(th.status, Status::Resolved);
+    assert_eq!(th.resolved_by.as_deref(), Some("agent:claude-code"));
+    let r = call(
+        &mut h,
+        "reply_to_comment_thread",
+        json!({"commentThreadId": t, "text": "One more thing?"}),
+    );
+    assert_eq!(
+        r["status"], "resolved",
+        "a plain reply leaves the status alone"
+    );
 }

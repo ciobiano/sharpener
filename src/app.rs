@@ -780,6 +780,10 @@ impl App {
                     also,
                 } => {
                     if let Some(mentions) = &self.mentions {
+                        let briefs = std::iter::once((&thread_id, &message_id))
+                            .chain(also.iter().map(|(t, m)| (t, m)))
+                            .filter_map(|(t, m)| crate::mcp::comments::brief(&self.ed, t, m))
+                            .collect();
                         mentions.publish(crate::mcp::mentions::Mention {
                             recipients,
                             file_id: self.session.project.as_ref().map(|p| p.manifest.id.clone()),
@@ -792,6 +796,7 @@ impl App {
                                     message_id,
                                 })
                                 .collect(),
+                            briefs,
                         });
                     }
                 }
@@ -1810,6 +1815,8 @@ struct Windows {
         std::sync::mpsc::Receiver<crate::mcp::Call>,
         crate::mcp::server::Running,
     )>,
+    /// This app's entry in the list of open apps that `sharpener-mcp` reads.
+    _mcp_entry: Option<crate::mcp::registry::Registration>,
 }
 
 impl Windows {
@@ -2161,6 +2168,11 @@ pub fn run(start: Start) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         menu: None,
         mcp: start_mcp(event_loop.create_proxy()),
+        _mcp_entry: None,
     };
+    app._mcp_entry = app
+        .mcp
+        .as_ref()
+        .and_then(|(_, r)| crate::mcp::registry::register(r.port));
     event_loop.run_app(&mut app).map_err(|e| e.to_string())
 }

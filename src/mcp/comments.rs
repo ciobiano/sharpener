@@ -106,6 +106,41 @@ fn node_json(ed: &Editor, page: usize, t: &Thread) -> Value {
     }
 }
 
+/// A message as a pushed notification carries it: who wrote it, what it says, where it is, and
+/// the replies just before it. `None` when the thread or message is gone.
+pub fn brief(ed: &Editor, thread: &str, message: &str) -> Option<super::mentions::Brief> {
+    let t = ed.comments.thread(thread)?;
+    let i = t.messages.iter().position(|m| m.id == message)?;
+    let page = page_of(ed, t)?;
+    let m = &t.messages[i];
+    let node = t.node_id().map(|id| {
+        (
+            node_key(ed, page, id),
+            ed.page_doc(page).get(id).map(|n| n.name.clone()),
+        )
+    });
+    let from = i.saturating_sub(3);
+    Some(super::mentions::Brief {
+        thread_id: t.id.clone(),
+        message_id: m.id.clone(),
+        author: ed.comments.name(&m.author).to_string(),
+        text: preview(&m.text, 1500),
+        page: ed.pages[page].name.clone(),
+        node_id: node.as_ref().map(|(k, _)| k.clone()),
+        node_name: node.and_then(|(_, n)| n),
+        earlier: t.messages[from..i]
+            .iter()
+            .map(|e| format!("{}: {}", ed.comments.name(&e.author), preview(&e.text, 280)))
+            .collect(),
+        older: from > 0,
+        attachments: t
+            .messages
+            .iter()
+            .flat_map(|m| m.attachments.iter().map(|a| a.name.clone()))
+            .collect(),
+    })
+}
+
 fn preview(text: &str, len: usize) -> String {
     let t: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.chars().count() <= len {
@@ -262,9 +297,10 @@ fn file_url(p: &std::path::Path) -> String {
 }
 
 pub fn get_thread(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
-    // Reading a thread counts as picking it up, so it stops waiting to be sent.
+    // Reading a thread counts as picking up what is held in it for this agent. Replying,
+    // reacting or resolving does not: those don't show the agent the thread's messages.
     let id = thread_arg(ed, a)?.1.id.clone();
-    if ed.comments.clear_pending(&id) {
+    if ed.comments.clear_pending(&id, &agent().id) {
         written(ed);
     }
     let ed = &*ed;
@@ -396,7 +432,6 @@ pub fn set_status(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
         Status::parse(st).ok_or_else(|| format!("status must be open or resolved, not `{st}`"))?;
     let by = agent();
     ed.comments.set_status(&id, status, &by, now_ms())?;
-    ed.comments.clear_pending(&id);
     written(ed);
     out(json!({"commentThreadId": id, "status": status.as_str()}))
 }
@@ -405,8 +440,17 @@ pub fn reply(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
     let id = thread_arg(ed, a)?.1.id.clone();
     let text = s(a, "text").ok_or("missing required string argument `text`")?;
     let by = agent();
-    let mid = ed.comments.reply(&id, &by, Draft::text(text), now_ms())?;
-    ed.comments.clear_pending(&id);
+    let resolve = match a.get("resolve") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("`resolve` must be true or false".into()),
+    };
+    let now = now_ms();
+    let mid = ed.comments.reply(&id, &by, Draft::text(text), now)?;
+    // Replying and closing the thread in one call saves the agent a round trip.
+    if resolve {
+        ed.comments.set_status(&id, Status::Resolved, &by, now)?;
+    }
     let t = ed.comments.thread(&id).expect("thread exists");
     let m = t.message(&mid).expect("message exists");
     let v = json!({
@@ -415,6 +459,7 @@ pub fn reply(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
         "authorUserId": by.id,
         "authorName": by.name,
         "mentions": mentions(ed, m.mentions.iter()),
+        "status": t.status.as_str(),
     });
     written(ed);
     out(v)
@@ -427,7 +472,6 @@ pub fn react(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
     let by = agent();
     let message = s(a, "messageId");
     let now = ed.comments.react(&id, message, emoji, &by, Some(on))?;
-    ed.comments.clear_pending(&id);
     written(ed);
     out(json!({"commentThreadId": id, "emoji": emoji, "on": now}))
 }

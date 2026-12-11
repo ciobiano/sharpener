@@ -313,8 +313,9 @@ Agents work through the same threads. `list_comment_threads` finds open feedback
 (`mentionedUserId: "agent"` narrows it to threads that say @agent), `get_comment_thread`
 returns every message with its mentions, reactions and attachments (images come back as
 images too), and the agent replies, reacts and resolves under its own name, taken from its
-MCP client (Claude Code shows as "Claude Code"). People who share a project folder each
-comment under their own name.
+MCP client (Claude Code shows as "Claude Code"). `reply_to_comment_thread` takes
+`resolve: true` to reply and close the thread in one call. People who share a project folder
+each comment under their own name.
 
 ### Deliver mentions to a running agent
 
@@ -322,11 +323,12 @@ The Comments view decides when comments for agents go out. **When I send** (the 
 them: leave comments on as many frames as you like, then press Send on the bar at the top of
 the canvas, and the agent gets them all in one message. Held comments show "Not sent" in the
 Comments view, and nothing is lost if you quit first. If you tell the agent in chat to look
-instead, a thread stops waiting as soon as the agent reads, answers, reacts to or resolves
-it. **Right away** sends each comment as you post it. In either mode, a reply in a thread that
+instead, a held comment stops waiting as soon as the agent it is for reads the thread. **Right away** sends each comment as you post it. In either mode, a reply in a thread that
 already has an agent in it goes to that agent without a new @, so you can go back and forth
 in the thread. A reply that names agents goes to exactly those agents. Send needs a
-connected listener; without one the comments stay waiting.
+connected listener for each agent a comment is for; comments for an agent nobody is
+listening as stay waiting, and the status says which. Resolving a thread drops its held
+comments. An agent reading the thread picks up only the held comments meant for it.
 
 Run one listener per receiving conversation. Its name appears in the Sharpener comment picker while it is connected. A named mention goes to listeners with that name. During testing, `@agent` reaches every listener. Two sessions registered under the same name both receive its mentions.
 
@@ -336,30 +338,29 @@ Build the app and bridge with `cargo build --bins`. For a Codex conversation in 
 target/debug/sharpener-mcp --deliver-mentions Codex -- t3 thread send "$T3CODE_THREAD_ID" -
 ```
 
-T3 sets `T3CODE_THREAD_ID` inside a thread. In a separate terminal, substitute the destination thread ID. The same command works for another T3 provider when you change the listener name and destination thread. Set `SHARPENER_MCP_PORT` to the running app's port when using a development build.
+T3 sets `T3CODE_THREAD_ID` inside a thread. In a separate terminal, substitute the destination thread ID. The same command works for another T3 provider when you change the listener name and destination thread. The listener finds every open Sharpener app by itself, development builds included.
 
-For another host, replace the command after `--` with its message sender. Sharpener runs it once per mention and writes one JSON event to its standard input. The event contains the local `mcpUrl` and a `mention` object with `commentThreadId`, `messageId`, and `fileId` when available. Configure the host to use that Sharpener MCP endpoint. The host needs a way to submit a message to an existing conversation.
+For another host, replace the command after `--` with its message sender. Sharpener runs it once per mention and writes one JSON event to its standard input. The event contains the local `mcpUrl`, a `message` to hand to the agent, and a `mention` object with `commentThreadId`, `messageId`, and `fileId` when available. When the person sent several comments together, `mention.also` lists the others as `{commentThreadId, messageId}` objects in order, and `message` names every one of them. Configure the host to use that Sharpener MCP endpoint. The host needs a way to submit a message to an existing conversation.
 
 Posting a new comment or reply in Sharpener triggers delivery. The listener starts at the latest comment, retries a failed command, and advances after a successful exit. A receiver can use the message ID to deduplicate a retry. A running listener can recover up to 64 recent events after a disconnect. Stop the listener with Ctrl+C.
 
 ### Use Claude Code's native channel
 
-Run Sharpener and its stdio bridge from the same build. From the checkout, build both and register the bridge with Claude Code in this directory:
+The bridge ships inside the app and also serves Sharpener's tools, so one entry covers both directions. Register it with Claude Code in the directory you work in:
 
 ```sh
-cargo build --bins
-claude mcp add --scope local sharpener-mentions -- "$PWD/target/debug/sharpener-mcp" --claude-channel
+claude mcp add --scope local sharpener-mentions -- /Applications/Sharpener.app/Contents/MacOS/sharpener-mcp --claude-channel
 ```
 
-With Sharpener open, start a Claude Code terminal session in the same directory:
+Then start a Claude Code terminal session there:
 
 ```sh
 claude --dangerously-load-development-channels server:sharpener-mentions
 ```
 
-Claude Code asks you to confirm the custom development channel. If Sharpener uses a custom port, set `SHARPENER_MCP_PORT` to the same value when starting Sharpener and Claude Code.
+Claude Code asks you to confirm the custom development channel. No port setup is needed: every open Sharpener app lists its MCP port for the bridge, so it finds the installed app, a dev build on another port, or both. Comments come from all of them; tool calls go to the newest one. Set `SHARPENER_MCP_PORT` in the bridge's environment only to pin it to one port.
 
-Post a new comment or reply containing `@Claude Code` or `@agent` (and press Send, unless the Comments view is set to Right away). Each addressed session receives the project, thread and message IDs and can read the feedback and reply in Sharpener. Comments sent together arrive as one message that lists every thread. You can mention Claude Code before its first reply. Opening a saved project or posting a reply through MCP sends no event. Comments posted while the channel is offline are still available through `list_comment_threads`.
+Post a new comment or reply containing `@Claude Code` or `@agent` (and press Send, unless the Comments view is set to Right away). Each addressed session gets one message with what every comment says, who wrote it, and which layer and page it is on, so the agent starts on the design without looking each thread up. Attachments and older replies stay a `get_comment_thread` call away. You can mention Claude Code before its first reply. Opening a saved project or posting a reply through MCP sends no event. Comments posted while the channel is offline are still available through `list_comment_threads`.
 
 Claude documents the startup flag and organization settings in its [channels reference](https://code.claude.com/docs/en/channels-reference).
 
