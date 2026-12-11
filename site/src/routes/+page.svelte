@@ -1,7 +1,6 @@
 <!-- Layout and styles from the terminal-rs download page (github.com/michaelshimeles/terminal-rs, site/src/routes/+page.svelte). -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import DownloadCount from '#lib/DownloadCount.svelte';
 	import Logo from '#lib/Logo.svelte';
 	import AgentCard from '#lib/cards/AgentCard.svelte';
 	import AutoLayoutCard from '#lib/cards/AutoLayoutCard.svelte';
@@ -10,14 +9,14 @@
 	import PenCard from '#lib/cards/PenCard.svelte';
 	import StickiesCard from '#lib/cards/StickiesCard.svelte';
 	import Showcase from '#lib/demo/Showcase.svelte';
-	import { Player } from '#lib/demo/player.svelte.js';
-	import { play } from '#lib/demo/sound.js';
 	import { reveal } from '#lib/motion.svelte.js';
 	import { theme } from '#lib/theme.svelte.js';
 	import {
 		ARCH,
 		DESCRIPTION,
 		JSON_LD,
+		LINUX_ARM64_URL,
+		LINUX_X86_64_URL,
 		MIN_MACOS,
 		NAME,
 		OG_IMAGE,
@@ -25,63 +24,58 @@
 		REPO_URL,
 		SITE_URL,
 		TITLE,
-		VERSION
+		VERSION,
+		WINDOWS_ARM64_URL,
+		WINDOWS_X64_URL
 	} from '#lib/site.js';
 
 	const url = `${SITE_URL}/`;
 
-	const player = new Player();
-
-	function toggleTheme() {
-		theme.toggle();
-		if (player.sound) play('switch');
-	}
-
 	const sections = [
 		{
 			id: 'design',
-			title: 'Design',
+			title: 'Design the screen',
 			cards: [
 				{
-					title: 'Frames that lay themselves out',
-					body: 'Auto layout stacks, wraps and spaces what you put in a frame, and constraints pin it when the frame resizes. Change a component and every instance follows, overrides intact.',
+					title: 'Make room for the next change',
+					body: 'Add another item to a list and let auto layout handle the spacing. Turn a button into a component to update its copies from one place.',
 					Visual: AutoLayoutCard
 				},
 				{
-					title: 'Pen, booleans and paint',
-					body: 'Draw Béziers with the pen, then pull anchors and handles into shape. Union, subtract, intersect or exclude shapes, and paint them with gradients, image fills and blend modes.',
+					title: 'Draw the details by hand',
+					body: 'Draw and adjust curves with the pen. Join shapes or cut one out of another to make the outline, then fill it with a color, gradient, or image.',
 					Visual: PenCard
 				}
 			]
 		},
 		{
 			id: 'whiteboard',
-			title: 'A whiteboard, too',
+			title: 'Work out the flow',
 			cards: [
 				{
-					title: 'Hand-drawn when you want it',
-					body: 'Switch any shape to hand-drawn for sketchy strokes and hatched fills. Choose how sloppy it looks, change the fill style, or roll a new wobble.',
+					title: 'Move the boxes around',
+					body: 'Connect the steps with arrows. When you move a box, its attached arrows move with it. Give the boxes a hand-drawn look.',
 					Visual: HandDrawnCard
 				},
 				{
-					title: 'Stickies, ink and a laser',
-					body: 'Drop sticky notes in six colors, write freehand with pressure and smoothing, and point at things with a laser trail that fades as you go.',
+					title: 'Leave a note where it matters',
+					body: 'Put an open question on a sticky note beside the screen. Draw over the part you want to revisit, or point it out with the laser pointer.',
 					Visual: StickiesCard
 				}
 			]
 		},
 		{
 			id: 'agents',
-			title: 'Agents and files',
+			title: 'Work with agents and local files',
 			cards: [
 				{
-					title: 'Agents draw with you',
-					body: 'The app runs a local MCP server, so Claude Code, Codex or any MCP client can create artboards, write HTML that lands as real layers, and take screenshots to check the result.',
+					title: 'Give your agent a place to draw',
+					body: 'Connect Claude Code or Codex to Sharpener through its local MCP server. Your agent can turn HTML into layers you can edit and take screenshots of the canvas.',
 					Visual: AgentCard
 				},
 				{
-					title: 'Files you own',
-					body: 'Each project is a plain folder of JSON in your Documents, saved as you work with crash-safe writes. Export PNG, SVG or PDF, and import SVG or .excalidraw scenes.',
+					title: 'Open your project as a folder',
+					body: 'Sharpener saves your work to a folder on your Mac as you go. Start with an SVG or an Excalidraw board, then export your work as PNG, SVG, or PDF.',
 					Visual: FilesCard
 				}
 			]
@@ -167,7 +161,7 @@
 				class="theme"
 				aria-label="Light mode"
 				aria-pressed={theme.current === 'light'}
-				onclick={toggleTheme}
+				onclick={() => theme.toggle()}
 			>
 				<svg class="moon" viewBox="0 0 16 16" aria-hidden="true">
 					<path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z" />
@@ -187,19 +181,20 @@
 <main id="top">
 	<header class="hero">
 		<div class="logo"><Logo size={112} /></div>
-		<h1>Sketch it, then design it.</h1>
+		<h1>Keep the rough work in view.</h1>
 		<p class="lede">
-			A fast, native canvas for the Mac, written in Rust. Sketch the flow by hand, then design the real
-			screen right next to it.
+			Sharpener is a design and whiteboard app for Mac. Map out a flow, leave yourself notes, and build
+			the screens right beside them.
 		</p>
 		<div class="cta">
 			{@render download()}
-			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later<DownloadCount repo={REPO_URL} /></p>
+			<p class="meta">Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later</p>
+			<p class="meta"><a class="link" href="#windows-linux">Also for Windows and Linux</a></p>
 		</div>
 	</header>
 
 	<section class="showcase" aria-label="Demo">
-		<Showcase {player} />
+		<Showcase />
 	</section>
 
 	<div id="features">
@@ -224,7 +219,7 @@
 	<section id="shortcuts" class="section split" aria-labelledby="shortcuts-title">
 		<div class="intro" {@attach reveal}>
 			<h2 id="shortcuts-title">Shortcuts</h2>
-			<p>Every tool has a key. ⌘K finds any action, tool, page or layer, and ? lists more than a hundred shortcuts.</p>
+			<p>Press ⌘K to find an action, tool, page, or layer. Press ? to see the full shortcut list.</p>
 		</div>
 		<ul class="shortcuts" {@attach reveal}>
 			{#each shortcuts as shortcut (shortcut.label)}
@@ -240,9 +235,17 @@
 
 	<section id="install" class="section" aria-labelledby="install-title">
 		<div class="intro" {@attach reveal}>
-			<h2 id="install-title">Install</h2>
-			<p>Free and open source. macOS {MIN_MACOS} or later on {ARCH}. On Linux, build it from source.</p>
+			<h2 id="install-title">Get Sharpener for Mac</h2>
+			<p>Free and open source. The download works on {ARCH} Macs running macOS {MIN_MACOS} or later.</p>
 			{@render download()}
+			<p id="windows-linux" class="other">
+				Also for Windows (<a href={WINDOWS_X64_URL} aria-label="Windows x64">x64</a>,
+				<a href={WINDOWS_ARM64_URL} aria-label="Windows ARM64">ARM64</a>) and Linux
+				(<a href={LINUX_X86_64_URL} aria-label="Linux x86_64">x86_64</a>,
+				<a href={LINUX_ARM64_URL} aria-label="Linux ARM64">ARM64</a>). These builds don't update
+				themselves or export video. <a href={`${REPO_URL}#download`}>How to open them</a>
+			</p>
+			<p><a class="link" href={`${REPO_URL}#build-and-run`}>Build from source</a></p>
 		</div>
 	</section>
 </main>
@@ -252,7 +255,7 @@
 		<Logo size={20} />
 		<span>{NAME}</span>
 	</div>
-	<p>Made by Micky. Your projects stay on your Mac.</p>
+	<p><a class="link" href={`${REPO_URL}#license`}>Open-source licenses</a></p>
 	<a class="link" href={REPO_URL}>
 		{@render github()}
 		GitHub
@@ -280,7 +283,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 8px 8px 8px 16px;
-		border-radius: 999px;
+		border-radius: var(--radius-panel);
 	}
 
 	.brand {
@@ -326,7 +329,7 @@
 		margin-inline: -6px;
 		padding: 0;
 		border: 0;
-		border-radius: 999px;
+		border-radius: var(--radius-control);
 		background: none;
 		color: var(--muted);
 		cursor: pointer;
@@ -370,7 +373,7 @@
 
 	.pill {
 		padding: 7px 14px;
-		border-radius: 999px;
+		border-radius: var(--radius-control);
 		background: var(--raised);
 		box-shadow: var(--raised-edge);
 		font: 500 14px var(--sans);
@@ -447,7 +450,7 @@
 		align-self: center;
 		gap: 9px;
 		padding: 13px 22px 13px 20px;
-		border-radius: 999px;
+		border-radius: var(--radius-card);
 		background: var(--solid);
 		box-shadow: 0 10px 30px rgba(255, 255, 255, 0.07);
 		color: var(--on-solid);
@@ -509,7 +512,7 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border-radius: 16px;
+		border-radius: var(--radius-panel);
 		background: var(--card);
 		box-shadow: var(--card-edge);
 	}
@@ -560,6 +563,23 @@
 		margin-top: 22px;
 	}
 
+	.intro .other + p {
+		margin-top: 12px;
+	}
+
+	.intro .other {
+		margin-top: 16px;
+		font-size: 13px;
+		line-height: 20px;
+	}
+
+	.intro .other a {
+		color: var(--fg);
+		text-decoration: underline;
+		text-decoration-color: var(--muted);
+		text-underline-offset: 2px;
+	}
+
 	.shortcuts {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -590,7 +610,7 @@
 		min-width: 24px;
 		height: 24px;
 		padding: 0 6px;
-		border-radius: 6px;
+		border-radius: var(--radius-control);
 		background: linear-gradient(#2c2c2f, #222225);
 		box-shadow:
 			inset 0 1px 0 rgba(255, 255, 255, 0.1),

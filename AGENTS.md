@@ -16,23 +16,40 @@ symlinks in `.claude/skills/`.
 
 ## This repo
 
-This repo is Sketch, a native Rust infinite canvas built on wgpu, winit and
+This repo is Sharpener, a native Rust infinite canvas built on wgpu, winit and
 egui, plus its download page in `site/`, a single prerendered SvelteKit page
 built for Vercel. The README covers building, running and testing the app, and
-`site/README.md` covers the page and its image pipeline. The app used to be
-called paper-rs. The GitHub repo is now `michaelshimeles/sketch`, but the
-checkout folders keep the old name.
+`site/README.md` covers the page and its image pipeline.
 
-- Put worktrees in `../paper-rs-worktrees/<task-name>` on branches named
-  `agent/<task-name>`. Outside the checkout, Cargo, Vite and svelte-check never
-  pick them up.
-- `/Users/Shared/projects/paper-rs` is synced to four other machines by
-  Mutagen. Don't run `npm install` in its `site/`: about 110 MB of
-  `node_modules` would sync to every machine unless the Mutagen session
-  ignores it.
+The GitHub repo is `ciobiano/sharpener`, owned by Raphael Obiano (`ciobiano`).
+It is a fork of `michaelshimeles/sketch`, which checkouts track as the
+`upstream` remote. The app was called paper-rs, then Sketch, then Sharpener.
+The owner's checkout is `~/Developer/sketch`.
+
+- Pass `--repo ciobiano/sharpener` to every `gh` command. With an `upstream`
+  remote, `gh` can pick `michaelshimeles/sketch` instead and open PRs or read
+  issues there.
+- The app is Sharpener everywhere: the crate and binaries (`sharpener`,
+  `sharpener-mcp`), the data folder `~/Documents/Sharpener`, the
+  `SHARPENER_*` environment variables and the `sharpener` MCP server name.
+  The old names still work: the app moves `~/Documents/sketch-rs` and the
+  `sketch-rs` settings folder on first launch, reads `SKETCH_RS_*` and
+  `PAPER_RS_*` variables, and the Mac bundle keeps a `sketch-rs-mcp` link.
+  A few identifiers keep their old names on purpose, so Sparkle updates,
+  documents and release signing keep working: the bundle id
+  `com.heyfabrika.sketch`, the `.sketch-rs` extension and the `sketch-rs*`
+  format tags, and the keychain names `sketch` and `sketch-notary`. Don't
+  rename them unless the owner asks.
+- Put worktrees in `../paper-rs-worktrees/<task-name>`, next to the checkout,
+  on branches named `agent/<task-name>`. Outside the checkout, Cargo, Vite and
+  svelte-check never pick them up.
+- Upstream's checkout at `/Users/Shared/projects/paper-rs` is synced to other
+  machines by Mutagen. If you work in a synced checkout, don't run
+  `npm install` in its `site/`: about 110 MB of `node_modules` would sync to
+  every machine unless the sync ignores it.
 - Don't deploy to Vercel, create Vercel projects, publish GitHub releases or
-  push tags. Micky decides when to ship.
-- Sketch is a clean-room reimplementation modeled on Paper (paper.design).
+  push tags. Raphael Obiano (`ciobiano`) decides when to ship.
+- Sharpener is a clean-room reimplementation modeled on Paper (paper.design).
   Never add Paper's code, shaders, icons, fonts or assets; `analysis/` records
   behavior only. On the download page, keep Paper's name out of the headline,
   logo and assets, don't imply affiliation, and keep Figma's name out of the
@@ -93,9 +110,10 @@ wrote or changed, not to prose you didn't touch.
 - One worktree and one branch per task and per agent — never reuse or modify
   another agent's worktree, branch, or uncommitted work.
 - **Scope check** before starting: skim open PRs' changed files
-  (`gh pr list`, `gh pr diff <n> --name-only`) and look for uncommitted work
-  in shared checkouts. Inspect overlapping diffs: independent edits to the same
-  file may proceed in your own worktree. Ask only when changes conflict in
+  (`gh pr list --repo ciobiano/sharpener`,
+  `gh pr diff <n> --repo ciobiano/sharpener --name-only`) and look for
+  uncommitted work in shared checkouts. Inspect overlapping diffs: independent
+  edits to the same file may proceed in your own worktree. Ask only when changes conflict in
   behavior, depend on unfinished work, or ownership is unclear. Do not modify
   another task's checkout.
 - Never force-push to `main` — and never plain `--force` anywhere; only

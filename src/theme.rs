@@ -1,4 +1,4 @@
-//! Native chrome styled with the Rhea preset, Inter and Sketch’s editing glyphs.
+//! Native chrome styled with the Rhea preset, Inter and Sharpener’s editing glyphs.
 
 use egui::{
     Color32, CornerRadius, FontData, FontFamily, FontId, Pos2, Rect, Shadow, Stroke, Vec2, pos2,

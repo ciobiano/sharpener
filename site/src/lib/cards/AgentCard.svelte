@@ -110,7 +110,7 @@
 		align-items: center;
 		height: 28px;
 		padding: 0 10px;
-		border-radius: 7px;
+		border-radius: var(--radius-card);
 		box-shadow: inset 0 0 0 1px #dcdcde;
 		color: #9a9aa3;
 		font-size: 10.5px;
@@ -120,7 +120,7 @@
 		display: grid;
 		place-items: center;
 		height: 32px;
-		border-radius: 8px;
+		border-radius: var(--radius-card);
 		background: #2f6ff3;
 		color: #fff;
 		font-size: 11.5px;

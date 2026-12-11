@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="84 84 344 344">
+  <!-- Single-color Cut glyph for 16 px and template images. Color comes from currentColor. -->
+  <path transform="translate(-8.19 -35.11)" d="M304 128H152A56 56 0 0 0 96 184V328A56 56 0 0 0 152 384H208Z" fill="currentColor"/>
+  <path transform="translate(8.19 35.11)" d="M304 128H360A56 56 0 0 1 416 184V328A56 56 0 0 1 360 384H208Z" fill="currentColor"/>
+</svg>

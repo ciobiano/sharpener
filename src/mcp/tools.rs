@@ -1,19 +1,19 @@
 //! Tool catalogue: names, descriptions and input schemas.
 //!
-//! Names and argument shapes follow Paper's MCP server where Sketch has an equivalent
-//! (`analysis/paper-mcp.md` §2), so agent prompts written for Paper carry over. Sketch
+//! Names and argument shapes follow Paper's MCP server where Sharpener has an equivalent
+//! (`analysis/paper-mcp.md` §2), so agent prompts written for Paper carry over. Sharpener
 //! additions: `create_shape` (whiteboard shapes and arrows), `select_nodes`, `undo`, `redo`,
 //! `reply_to_comment_thread` and `set_comment_reaction`.
 
 use serde_json::{Value, json};
 
 pub const INSTRUCTIONS: &str = "\
-Sketch is a local design and whiteboard app with an infinite canvas. These tools read and \
+Sharpener is a local design and whiteboard app with an infinite canvas. These tools read and \
 edit the project open in the running app; every change is one undo step and shows up live.
 
 - Start with get_basic_info (pages, artboards, sizes) and get_selection (what the user is \
 looking at). Use list_resources / open_file / create_file to pick a project.
-- For details read get_guide({ topic: \"sketch-rs-mcp-instructions\" }) once per session.
+- For details read get_guide({ topic: \"sharpener-mcp-instructions\" }) once per session.
 - pageId defaults to the page the user is viewing; pass it to work on another page without \
 switching the user's view. Node ids are opaque strings; never show them to the user.
 - Build UI with create_artboard, then write_html into it, one visual group per call (a header, \
@@ -93,7 +93,7 @@ pub fn definitions() -> Vec<Value> {
         // ------------------------------------------------------------ projects and pages
         tool(
             "list_resources",
-            "Lists the user's Sketch projects (local folders), most recently modified first. \
+            "Lists the user's Sharpener projects (local folders), most recently modified first. \
              Each item has id, name, path, page count, updatedAt, and `open` for the project open \
              in the app.",
             json!({"limit": {"type": "integer", "description": "Maximum projects to return. Defaults to 50."}}),
@@ -251,7 +251,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "get_guide",
-            "Read a guide. Topics: \"sketch-rs-mcp-instructions\" (read first), \"html\" (what \
+            "Read a guide. Topics: \"sharpener-mcp-instructions\" (read first), \"html\" (what \
              write_html supports), \"whiteboard\" (shapes, arrows, stickies, hand-drawn style).",
             json!({"topic": {"type": "string"}}),
             &["topic"],
@@ -302,7 +302,7 @@ pub fn definitions() -> Vec<Value> {
                 "currentPageOnly": {"type": "boolean", "description": "Only threads on the page the user is viewing. Ignored when pageId is set."},
                 "nodeId": {"type": "string", "description": "Only threads pinned to this layer."},
                 "status": {"type": "string", "enum": ["open", "resolved", "all"], "description": "open (default): threads still waiting for action. resolved: finished ones. all: both."},
-                "threadAuthorUserId": {"type": "string", "description": "Only threads this author started. \"current-user\" is the person using Sketch; other ids come from earlier results or list_comment_thread_authors."},
+                "threadAuthorUserId": {"type": "string", "description": "Only threads this author started. \"current-user\" is the person using Sharpener; other ids come from earlier results or list_comment_thread_authors."},
                 "participantUserId": {"type": "string", "description": "Only threads this author started or replied to. Accepts \"current-user\"."},
                 "mentionedUserId": {"type": "string", "description": "Only threads that @mention this author. \"agent\" matches @agent; an agent's own id also matches threads that say @agent. Accepts \"current-user\"."},
                 "search": {"type": "string", "description": "Case-insensitive text to find in messages or author names."},
@@ -468,7 +468,7 @@ pub fn definitions() -> Vec<Value> {
              <svg> markup is imported as vector layers.\n\
              - layer-name=\"...\" names layers; <x-sketch-clone node-id=\"ID\" style=\"...\"/> \
              clones an existing node.\n\
-             Returns the ids of the created top-level layers and the styles Sketch can't render \
+             Returns the ids of the created top-level layers and the styles Sharpener can't render \
              (ignoredStyles). Those are still stored on the layer and returned by get_computed_styles \
              and get_jsx; `prop: none` removes one.",
             json!({
@@ -513,7 +513,7 @@ pub fn definitions() -> Vec<Value> {
             "update_styles",
             "Update styles on one or more nodes (camelCase CSS, like React.CSSProperties). Setting \
              left/top on an artboard moves it. Hand-drawn keys: sketch, roughness, fillStyle, \
-             strokeStyle, seed. Styles Sketch can't render are returned under ignoredStyles but kept on the layer \
+             strokeStyle, seed. Styles Sharpener can't render are returned under ignoredStyles but kept on the layer \
              (shown as Other styles, returned by get_computed_styles); setting one again replaces \
              it, and `none` or an empty value removes it.",
             json!({"updates": {"type": "array", "description": "Each item applies styles to nodeIds.", "items": {
@@ -620,7 +620,7 @@ pub fn definitions() -> Vec<Value> {
 }
 
 pub const GUIDE_INSTRUCTIONS: &str = "\
-# Designing in Sketch over MCP
+# Designing in Sharpener over MCP
 
 1. Orient: get_basic_info → pages, artboards, sizes; get_selection → what the user points at.
 2. Plan a brief before a new design: palette (3–5 colors), type scale (e.g. 12/14/16/20/28/40),

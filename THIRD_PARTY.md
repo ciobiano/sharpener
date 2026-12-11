@@ -1,7 +1,8 @@
 # Third-party code and assets
 
-Sketch is MIT OR Apache-2.0. It ports a few algorithms from MIT-licensed projects (listed
-below with their copyright notices and license text) and bundles the Inter font (SIL OFL 1.1,
+Sharpener, a fork of [Sketch](https://github.com/michaelshimeles/sketch), is MIT OR
+Apache-2.0. It ports a few algorithms from MIT-licensed projects (listed below with their
+copyright notices and license text) and bundles the Inter font (SIL OFL 1.1,
 `assets/fonts/OFL.txt`). Figma and Paper are proprietary: only their *behavior* was studied
 (`analysis/FIGMA_NOTES.md`, `analysis/PAPER_ARCHITECTURE.md`), and no code, shaders, icons or
 assets from them are used.
@@ -21,7 +22,7 @@ Each ported module starts with a comment naming its source.
 
 The workspace controls and layer symbols use SVG paths from [Hugeicons Core Free 4.4.0](https://github.com/hugeicons/hugeicons)
 in `assets/icons/hugeicons/`. The free set uses the MIT license below. Some files in that
-folder are drawn for Sketch with smaller corner radii: `row.svg`, `column.svg`,
+folder are drawn for Sharpener with smaller corner radii: `row.svg`, `column.svg`,
 `rectangle.svg` and `section.svg` are new, and `image.svg` and `sticky.svg` adapt Hugeicons'
 Image01 and StickyNote01 icons.
 
@@ -77,7 +78,7 @@ SOFTWARE.
 
 `site/` follows the download page of [terminal-rs](https://github.com/michaelshimeles/terminal-rs)
 (`site/`), another project by the same author, ported at his request. The page layout and base
-styles, the demo's player, desktop and sound effects, the easing, frame, motion and theme helpers,
+styles, the demo's player controls, the easing, frame, motion and theme helpers,
 the card scaler and the Open Graph layout come from there, and each of those files starts with a
 comment naming its source. The page also
 bundles [rough.js](https://github.com/rough-stuff/rough) 4.6.6 from npm (MIT, Copyright (c) 2019

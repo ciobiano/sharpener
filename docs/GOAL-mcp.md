@@ -1,5 +1,8 @@
 # Goal: MCP server for Sketch
 
+> The original brief for the MCP server, from when the app was called Sketch. The app is now
+> Sharpener, and the brief stays as written.
+
 Build an MCP server for Sketch so AI agents can design on the Sketch canvas the way Paper's own MCP server lets agents design in Paper.
 
 ## 1. Study Paper's MCP server (behaviour only)

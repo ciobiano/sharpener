@@ -41,7 +41,7 @@ impl std::fmt::Display for FormatError {
         match self {
             FormatError::Io(e) => write!(f, "I/O error: {e}"),
             FormatError::Json(e) => write!(f, "malformed file: {e}"),
-            FormatError::WrongFormat(s) => write!(f, "not a Sketch file (format {s:?})"),
+            FormatError::WrongFormat(s) => write!(f, "not a Sharpener file (format {s:?})"),
             FormatError::TooNew { version, supported } => write!(
                 f,
                 "file version {version} is newer than this app supports ({supported})"

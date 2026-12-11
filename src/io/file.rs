@@ -43,7 +43,7 @@ impl std::fmt::Display for FileError {
         match self {
             FileError::Io(e) => write!(f, "I/O error: {e}"),
             FileError::Json(e) => write!(f, "malformed file: {e}"),
-            FileError::NotSketchRs => write!(f, "not a Sketch document"),
+            FileError::NotSketchRs => write!(f, "not a Sharpener document"),
             FileError::UnsupportedVersion(v) => {
                 write!(
                     f,
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn save_and_load_file() {
-        let dir = std::env::temp_dir().join(format!("sketch-rs-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sharpener-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.sketch-rs");
         let ed = demo::showcase();

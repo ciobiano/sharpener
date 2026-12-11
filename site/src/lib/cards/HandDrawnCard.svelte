@@ -94,7 +94,7 @@
 		place-items: center;
 		width: 14px;
 		height: 14px;
-		border-radius: 4px;
+		border-radius: var(--radius-control);
 		background: var(--control);
 		transition: background-color 0.15s;
 	}
@@ -157,7 +157,7 @@
 		min-width: 22px;
 		height: 22px;
 		padding: 0 5px;
-		border-radius: 5px;
+		border-radius: var(--radius-control);
 		background: #fff;
 		box-shadow:
 			0 0 0 0.5px rgba(0, 0, 0, 0.12),

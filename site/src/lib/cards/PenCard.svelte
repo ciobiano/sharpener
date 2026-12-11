@@ -90,7 +90,7 @@
 	.op {
 		height: 20px;
 		padding: 0 7px;
-		border-radius: 5px;
+		border-radius: var(--radius-control);
 		font-size: 10.5px;
 		line-height: 20px;
 	}

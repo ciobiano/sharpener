@@ -2,7 +2,7 @@
 //!
 //! Agents describe styles the way Paper's MCP server expects them: React-style camelCase CSS
 //! property maps (`{"backgroundColor": "#fff", "padding": "20px"}`) or inline `style="..."`
-//! attributes. This module maps the subset that has a Sketch equivalent onto `Style`,
+//! attributes. This module maps the subset that has a Sharpener equivalent onto `Style`,
 //! `TextStyle`, `AutoLayout` and `LayoutChild`, reports the rest as ignored, and turns nodes
 //! back into CSS for `get_computed_styles` / `get_jsx`.
 
@@ -501,7 +501,7 @@ pub struct Context {
 /// What `apply` did besides changing the node.
 #[derive(Debug, Default)]
 pub struct Applied {
-    /// Properties with no effect in Sketch (reported back to the agent).
+    /// Properties with no effect in Sharpener (reported back to the agent).
     pub ignored: Vec<String>,
     /// Image URL to resolve and use as the top fill (resolved by the caller).
     pub image: Option<(String, ImageMode)>,
@@ -1218,7 +1218,7 @@ pub fn apply(n: &mut Node, styles: &[(String, String)], ctx: &Context) -> Applie
                 }
                 None => false,
             },
-            // Excalidraw-style hand-drawn rendering (Sketch extensions).
+            // Excalidraw-style hand-drawn rendering (Sharpener extensions).
             "sketch" | "handDrawn" => {
                 if matches!(lower.as_str(), "true" | "1" | "on" | "yes") {
                     rough_mut(n);
@@ -1286,13 +1286,13 @@ pub fn apply(n: &mut Node, styles: &[(String, String)], ctx: &Context) -> Applie
             a.ignored.push(k.clone());
         }
     }
-    // A token reference on a property Sketch can't use would never have an effect.
+    // A token reference on a property Sharpener can't use would never have an effect.
     n.tokens.retain(|k, _| !a.ignored.contains(k));
     a
 }
 
 /// Properties with an arm in `apply` that only fires for some layers (frames, text). A
-/// declaration for another kind of layer falls through to the catch-all, but Sketch deliberately
+/// declaration for another kind of layer falls through to the catch-all, but Sharpener deliberately
 /// replaces these (auto layout, text style, fills), so they are not kept as other styles.
 const GUARDED: &[&str] = &[
     "flexDirection",
@@ -1363,7 +1363,7 @@ pub fn kebab(key: &str) -> String {
     out
 }
 
-/// SVG presentation attributes that are safe to pass through on a group. Properties Sketch
+/// SVG presentation attributes that are safe to pass through on a group. Properties Sharpener
 /// already writes itself (fill, stroke, opacity, transform, filter, clip, mask) stay out.
 const SVG_PRESENTATION: &[&str] = &[
     "clip-rule",

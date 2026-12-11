@@ -1016,7 +1016,11 @@ fn nothing_selected(ui: &mut Ui, ed: &mut Editor) {
     });
     row(ui, "Color", |ui| {
         let mut c = c32(ed.ink_color);
-        if ui.color_edit_button_srgba(&mut c).changed() {
+        let mut button = ui.color_edit_button_srgba(&mut c);
+        if ed.ink_color == Color::INK {
+            button = button.on_hover_text("Default ink. It shows light on dark canvases.");
+        }
+        if button.changed() {
             ed.ink_color = from32(c);
         }
     });

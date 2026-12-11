@@ -1,0 +1,26 @@
+{
+  "chapters": [
+    {
+      "label": "Sketch",
+      "t": 300.0
+    },
+    {
+      "label": "Note",
+      "t": 6900.0
+    },
+    {
+      "label": "Design",
+      "t": 10767.0
+    },
+    {
+      "label": "Agent",
+      "t": 24167.0
+    },
+    {
+      "label": "Export",
+      "t": 33333.0
+    }
+  ],
+  "duration": 38900.0,
+  "fps": 30.0
+}

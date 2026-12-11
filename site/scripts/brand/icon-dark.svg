@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <!-- Sharpener's Cut mark: one block cut along a 3:8 blade, the pieces slid apart along it. -->
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#383838"/>
+      <stop offset="1" stop-color="#242424"/>
+    </linearGradient>
+    <pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse" x="8" y="8">
+      <circle cx="16" cy="16" r="3" fill="#444444"/>
+    </pattern>
+    <clipPath id="body">
+      <rect x="50" y="50" width="412" height="412" rx="93"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#body)">
+    <rect x="50" y="50" width="412" height="412" fill="url(#face)"/>
+    <rect x="50" y="50" width="412" height="412" fill="url(#dots)"/>
+  </g>
+  <rect x="50.5" y="50.5" width="411" height="411" rx="92.5" fill="none" stroke="#fff" stroke-opacity="0.08"/>
+  <g transform="translate(50 50) scale(0.8046875)">
+    <path transform="translate(-3.28 -14.04)" d="M304 128H152A56 56 0 0 0 96 184V328A56 56 0 0 0 152 384H208Z" fill="#e6e6e6"/>
+    <path transform="translate(3.28 14.04)" d="M304 128H360A56 56 0 0 1 416 184V328A56 56 0 0 1 360 384H208Z" fill="#2b7fff"/>
+  </g>
+</svg>
