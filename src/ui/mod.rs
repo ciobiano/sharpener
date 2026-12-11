@@ -7,6 +7,7 @@ pub mod inspector;
 pub mod library;
 pub mod pages;
 pub mod palette;
+pub mod prototype;
 pub mod video;
 
 pub mod workspace;
@@ -45,6 +46,8 @@ pub struct UiState {
     pub comments: comments::CommentsUi,
     pub palette: palette::PaletteUi,
     pub preview: bool,
+    pub player: Option<prototype::Player>,
+    pub prototype_state: usize,
     pub light_canvas: bool,
     pub reduced_motion: bool,
     pub workspace: workspace::WorkspaceUi,
@@ -52,6 +55,14 @@ pub struct UiState {
     pub layer_drag: Option<(NodeId, Option<LayerDrop>)>,
     /// Row rects of the last layers-panel frame (for drop targeting).
     pub layer_rows: Vec<(NodeId, egui::Rect, usize)>,
+    pub options: crate::options::Options,
+    pub options_dirty: bool,
+}
+
+impl UiState {
+    pub(crate) fn uses_light_canvas(&self, ctx: &egui::Context) -> bool {
+        self.light_canvas || ctx.theme() == egui::Theme::Light
+    }
 }
 
 /// Where a dragged layer lands relative to a row.
@@ -114,9 +125,18 @@ pub(crate) fn finish_rename(ui: &Ui, response: &egui::Response, escape: bool) ->
 
 /// Lay out the chrome and return the remaining canvas rectangle (logical px).
 pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
-    workspace::window_bar(ui, ed, st);
+    let playing = st.player.is_some();
+    if !playing {
+        workspace::window_bar(ui, ed, st);
+    }
     if let Some(hv) = &mut st.home {
-        home::draw(ui, hv, st.translucent_sidebar);
+        home::draw(
+            ui,
+            hv,
+            st.translucent_sidebar,
+            &mut st.options,
+            &mut st.options_dirty,
+        );
         return egui::Rect::NOTHING;
     }
     sync_layer_page(ed, st);
@@ -155,7 +175,15 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
     if st.preview {
         let canvas = ui.available_rect_before_wrap();
         workspace::preview_controls(ui.ctx(), canvas, ed, st);
-        return canvas;
+        if st.preview {
+            if let Some(player) = &mut st.player {
+                player.interact(ui, canvas, st.reduced_motion);
+            }
+            return canvas;
+        }
+        if playing {
+            workspace::window_bar(ui, ed, st);
+        }
     }
     let canvas = workspace::panels(ui, ed, st);
     workspace::floating(ui.ctx(), ed, st, canvas);
@@ -877,6 +905,29 @@ fn help(ctx: &egui::Context, st: &mut UiState, canvas: egui::Rect) {
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         st.show_help = false;
+    }
+}
+
+fn theme_button(ui: &mut Ui, options: &mut crate::options::Options, dirty: &mut bool) {
+    use crate::options::ThemeChoice;
+    let dark = ui.visuals().dark_mode;
+    let icon = if dark { Icon::Sun } else { Icon::Moon };
+    let label = if dark {
+        "Use light theme"
+    } else {
+        "Use dark theme"
+    };
+    if theme::icon_button(ui, icon, 24.0, false)
+        .on_hover_text(label)
+        .clicked()
+    {
+        options.theme = if dark {
+            ThemeChoice::Light
+        } else {
+            ThemeChoice::Dark
+        };
+        theme::set_preference(ui.ctx(), options.theme);
+        *dirty = true;
     }
 }
 

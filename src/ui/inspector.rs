@@ -645,7 +645,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             spacing.button_padding = FIELD_PADDING.sum() * 0.5;
             let ids = ed.top_selection();
             if ids.is_empty() {
-                page_section(ui, ed, st.light_canvas);
+                page_section(ui, ed, st.uses_light_canvas(ui.ctx()));
                 separator(ui);
                 nothing_selected(ui, ed);
                 separator(ui);
@@ -658,6 +658,9 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             // (auto layout included), Typography, Appearance, Fill, Stroke, then the tool-specific
             // sections and Export.
             header(ui, ed, &ids, &first);
+            if ids.len() == 1 {
+                super::prototype::section(ui, ed, first.id, &mut st.prototype_state);
+            }
             separator(ui);
             position(ui, ed, &ids, &first);
             separator(ui);
@@ -1013,7 +1016,11 @@ fn nothing_selected(ui: &mut Ui, ed: &mut Editor) {
     });
     row(ui, "Color", |ui| {
         let mut c = c32(ed.ink_color);
-        if ui.color_edit_button_srgba(&mut c).changed() {
+        let mut button = ui.color_edit_button_srgba(&mut c);
+        if ed.ink_color == Color::INK {
+            button = button.on_hover_text("Default ink. It shows light on dark canvases.");
+        }
+        if button.changed() {
             ed.ink_color = from32(c);
         }
     });
@@ -2077,7 +2084,10 @@ fn stroke(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
         },
     );
     if remove {
-        apply(ed, "stroke", ids, |n| n.style.stroke = None);
+        apply(ed, "stroke", ids, |n| {
+            n.style.stroke = None;
+            n.style.stroke_side_colors = None;
+        });
     } else if add || title {
         apply(ed, "stroke", ids, |n| n.style.stroke = Some(Color::INK));
     }

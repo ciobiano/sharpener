@@ -1,15 +1,27 @@
 [package]
-name = "sketch-rs-site-shots"
+name = "sharpener-site-shots"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Renders the lander's screenshots through sketch-rs's own UI and renderer"
+default-run = "sharpener-site-shots"
+description = "Renders the lander's screenshots through Sharpener's own UI and renderer"
 
 [dependencies]
-sketch-rs = { path = "../../.." }
+sharpener = { path = "../../.." }
 egui = "0.36"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"
+resvg = "0.48"
+wgpu = "30"
+
+# The demo video's H.264 writer (src/bin/demo/encoder.rs) uses the system encoder.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDictionary"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "bitflags"] }
+objc2-foundation = "0.3"
 
 [profile.release]
 debug = false

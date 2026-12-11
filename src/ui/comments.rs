@@ -921,9 +921,12 @@ fn message(
             }
             for f in &m.attachments {
                 if attachment_chip(ui, f, None).clicked()
-                    && let Some(dir) = &ed.project_dir
+                    && let Some(path) = ed
+                        .project_dir
+                        .as_deref()
+                        .and_then(|dir| comments::attachment_path(dir, &f.file))
                 {
-                    acts.push(Act::Open(dir.join(&f.file)));
+                    acts.push(Act::Open(path));
                 }
             }
             if !m.reactions.is_empty() {
@@ -1470,7 +1473,7 @@ fn send_pending(ed: &mut Editor) -> Result<Sent, String> {
     if ed.comments.connected_agents.is_empty() {
         return Err(
             "No agent is listening, so the comments are still waiting. Start your \
-                    agent with the Sketch channel, or ask it to check the Sketch comments."
+                    agent with the Sharpener channel, or ask it to check the Sharpener comments."
                 .into(),
         );
     }

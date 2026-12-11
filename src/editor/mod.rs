@@ -263,6 +263,7 @@ pub struct Editor {
     pub pointer: V2,
     pub ink_width: f64,
     pub ink_smoothing: f64,
+    /// Pencil color. The default, `Color::INK`, draws light on a dark canvas.
     pub ink_color: Color,
     pub snapping: bool,
     /// Whether frames draw their layout guides on the canvas (View menu).
@@ -521,6 +522,8 @@ impl Editor {
     pub fn load(&mut self, doc: Document, camera: Option<Camera>, path: Option<PathBuf>) {
         *self = Editor {
             viewport: self.viewport,
+            me: self.me.clone(),
+            delivery: self.delivery,
             ink_width: self.ink_width,
             ink_smoothing: self.ink_smoothing,
             ink_color: self.ink_color,
@@ -2278,7 +2281,7 @@ impl Editor {
                             &p.roots,
                             &p.world,
                             v2(d, d),
-                            false,
+                            same,
                         );
                         self.selection = ids;
                     }
@@ -2530,6 +2533,10 @@ pub fn insert_subtrees_tx(
         map.insert(n.id, tx.alloc_id());
     }
     let remap = |c: &mut Node, map: &std::collections::HashMap<NodeId, NodeId>| {
+        if let Some(prototype) = &mut c.prototype {
+            prototype.remap_layers(map, same_page);
+        }
+
         if let NodeKind::Connector { start, end, .. } = &mut c.kind {
             for b in [start, end] {
                 if let Some(bb) = b {

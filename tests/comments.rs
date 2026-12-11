@@ -6,14 +6,14 @@ mod common;
 use rmcp::ServiceExt;
 use rmcp::model::{CallToolRequestParams, ClientConfig, ContentBlock};
 use serde_json::{Value, json};
-use sketch_rs::comments::{Author, Draft, Pin, Status};
-use sketch_rs::geom::v2;
-use sketch_rs::mcp::{self, Out, exec};
-use sketch_rs::model::NodeId;
-use sketch_rs::project::Store;
+use sharpener::comments::{Author, Draft, Pin, Status};
+use sharpener::geom::v2;
+use sharpener::mcp::{self, Out, exec};
+use sharpener::model::NodeId;
+use sharpener::project::Store;
 
 fn store() -> Store {
-    Store::open(std::env::temp_dir().join(format!("sketch-rs-comments-{:016x}", fastrand::u64(..))))
+    Store::open(std::env::temp_dir().join(format!("sharpener-comments-{:016x}", fastrand::u64(..))))
         .unwrap()
 }
 
@@ -262,7 +262,7 @@ fn attachments_reach_the_agent_and_comments_are_saved() {
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
     std::fs::write(&src, &png).unwrap();
-    let file = sketch_rs::comments::attach(&dir, &src).unwrap();
+    let file = sharpener::comments::attach(&dir, &src).unwrap();
     assert!(dir.join(&file.file).is_file());
     let me = h.ed.me.clone();
     h.ed.comments
@@ -311,7 +311,7 @@ fn attachments_reach_the_agent_and_comments_are_saved() {
     // Deleting the reply removes its file.
     let reply = again.ed.comments.thread(&t).unwrap().messages[1].id.clone();
     let gone = again.ed.comments.delete_message(&t, &reply).unwrap();
-    sketch_rs::comments::remove_files(&dir, &gone);
+    sharpener::comments::remove_files(&dir, &gone);
     assert!(!dir.join(&gone[0].file).exists());
 }
 
@@ -421,18 +421,18 @@ async fn replies_over_http_carry_the_clients_name() {
 /// Renders the comment states offscreen to `.artifacts/comments-ui/` for design review.
 #[test]
 fn comments_ui_states() {
-    use sketch_rs::render::frame;
-    use sketch_rs::ui::UiState;
+    use sharpener::render::frame;
+    use sharpener::ui::UiState;
     let Some(g) = common::gpu() else { return };
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".artifacts/comments-ui");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut e = sketch_rs::demo::showcase();
+    let mut e = sharpener::demo::showcase();
     e.me = Author::person("user:raph", "Raph");
     let ann = Author::person("user:ann", "Ann");
     let agent = Author::agent(Some("claude-code"));
     let page = e.active_page_id().to_string();
     let nodes: Vec<NodeId> = e.doc.root.clone();
-    let at = |e: &sketch_rs::editor::Editor, i: usize, dx: f64, dy: f64| {
+    let at = |e: &sharpener::editor::Editor, i: usize, dx: f64, dy: f64| {
         let r = e.doc.world_rect(nodes[i % nodes.len()]).unwrap();
         v2(r.x + dx, r.y + dy)
     };
@@ -477,7 +477,7 @@ fn comments_ui_states() {
     };
     let size = [1440.0, 900.0];
     let shot = |name: &str,
-                e: &mut sketch_rs::editor::Editor,
+                e: &mut sharpener::editor::Editor,
                 st: &mut UiState,
                 ptr: Option<egui::Pos2>| {
         let img = frame::capture_hovering(g, e, st, size, 2.0, ptr, |ed| ed.zoom_to_fit());
@@ -542,8 +542,8 @@ fn comments_ui_states() {
 /// With the Comment tool a click pins a comment and a drag moves the canvas.
 #[test]
 fn comment_tool_clicks_to_comment_and_drags_to_pan() {
-    use sketch_rs::editor::Tool;
-    use sketch_rs::editor::commands::UiEvent;
+    use sharpener::editor::Tool;
+    use sharpener::editor::commands::UiEvent;
     let mut e = common::editor(800.0, 600.0);
     e.tool = Tool::Comment;
     common::ev_drag(&mut e, v2(200.0, 200.0), v2(200.0, 200.0), 0.0, true);

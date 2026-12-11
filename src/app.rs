@@ -7,7 +7,6 @@ use crate::project::Store;
 use crate::render::frame::{self, Painter};
 use crate::render::gpu::Headless;
 use crate::session::Session;
-#[cfg(target_os = "macos")]
 use crate::theme;
 use crate::ui::home::HomeAction;
 use crate::ui::{self, UiState};
@@ -45,6 +44,7 @@ pub struct App {
     next_repaint: Option<Instant>,
     /// A video recording of a layer in progress.
     recording: Option<crate::io::video::Recorder>,
+    recording_source: Option<(Option<PathBuf>, String)>,
     /// A stopped recording being finished off the UI thread, with its layer name.
     finishing: Option<(crate::io::video::Finishing, String)>,
     #[cfg(target_os = "macos")]
@@ -79,12 +79,17 @@ impl App {
     pub fn new(start: Start, store: Store) -> App {
         let ctx = egui::Context::default();
         ui::setup_style(&ctx);
+        let options = crate::options::Options::load(&store.root);
+        theme::set_preference(&ctx, options.theme);
         let library = crate::library::Library::load(&crate::library::Library::path_in(&store.root));
         let mut app = App {
             gfx: None,
             ed: Editor::default(),
             session: Session::new(store),
-            st: UiState::default(),
+            st: UiState {
+                options,
+                ..UiState::default()
+            },
             ctx,
             start: Instant::now(),
             canvas: egui::Rect::NOTHING,
@@ -92,6 +97,7 @@ impl App {
             title: String::new(),
             next_repaint: None,
             recording: None,
+            recording_source: None,
             finishing: None,
             #[cfg(target_os = "macos")]
             menu: None,
@@ -151,7 +157,7 @@ impl App {
         self.ed.status = msg.clone();
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("Sketch")
+            .set_title("Sharpener")
             .set_description(msg)
             .show();
     }
@@ -162,7 +168,7 @@ impl App {
             return self.save_project(true);
         }
         let Some(p) = rfd::FileDialog::new()
-            .add_filter("Sketch document", &[file::EXTENSION])
+            .add_filter("Sharpener document", &[file::EXTENSION])
             .set_file_name(format!("{}.{}", self.ed.doc.name, file::EXTENSION))
             .save_file()
         else {
@@ -285,7 +291,7 @@ impl App {
                 &[file::EXTENSION, file::OLD_EXTENSION, "excalidraw", "svg"],
             )
             .add_filter(
-                "Sketch 0.1 document",
+                "Sharpener 0.1 document",
                 &[file::EXTENSION, file::OLD_EXTENSION],
             )
             .add_filter("Excalidraw scene", &["excalidraw"])
@@ -493,6 +499,10 @@ impl App {
                 }
                 self.st.video.start();
                 self.recording = Some(rec);
+                self.recording_source = Some((
+                    self.ed.project_dir.clone(),
+                    self.ed.active_page_id().to_owned(),
+                ));
                 self.ed.status = "Recording…".into();
             }
             Err(e) => {
@@ -513,10 +523,10 @@ impl App {
             return;
         };
         let name = self
-            .ed
-            .page_doc(rec.page)
-            .get(rec.root)
+            .recording_page()
+            .and_then(|page| self.ed.page_doc(page).get(rec.root))
             .map_or(self.st.project_name.clone(), |n| n.name.clone());
+        self.recording_source = None;
         self.finishing = Some((rec.stop(), name));
         self.st.video.stop();
         self.ed.status = "Saving…".into();
@@ -558,19 +568,33 @@ impl App {
         }
     }
 
+    fn recording_page(&self) -> Option<usize> {
+        let (project, page) = self.recording_source.as_ref()?;
+        if project != &self.ed.project_dir {
+            return None;
+        }
+        self.ed.pages.iter().position(|slot| &slot.id == page)
+    }
+
     /// Capture a frame when one is due, and stop at the length cap or when the layer is gone.
     /// Returns when to wake for the next frame.
     fn tick_recording(&mut self) -> Option<Instant> {
         use crate::io::video::Tick;
         let fin = self.poll_finishing();
-        let Some(rec) = self.recording.as_mut() else {
+        if self.recording.is_none() {
             return fin;
+        }
+        let Some(page) = self.recording_page() else {
+            self.stop_recording();
+            return self.poll_finishing().or(fin);
         };
-        let gone = self.ed.page_doc(rec.page).get(rec.root).is_none();
+        let rec = self.recording.as_mut().unwrap();
+        let gone = self.ed.page_doc(page).get(rec.root).is_none();
         let failed = rec.failed();
-        let tick = rec.tick(self.ed.page_doc(rec.page));
+        let tick = rec.tick(self.ed.page_doc(page));
         if let Some(e) = failed {
             self.st.video.abandon();
+            self.recording_source = None;
             if let Some(rec) = self.recording.take() {
                 rec.cancel();
             }
@@ -592,7 +616,7 @@ impl App {
     }
 
     /// Bring a file into the current page: SVG, Excalidraw scene/library, image, or a
-    /// Sketch page. Without an open project, a new project is created from it.
+    /// Sharpener page. Without an open project, a new project is created from it.
     fn import_into_page(&mut self, p: &std::path::Path, at: Option<V2>) {
         let ext = p
             .extension()
@@ -654,7 +678,7 @@ impl App {
                     self.import_file(p);
                     return;
                 }
-                // A Sketch page or project: add its pages to this project.
+                // A Sharpener page or project: add its pages to this project.
                 crate::io::import::import_as_pages(p).map(|(_, pages)| {
                     let n = pages.len();
                     for pg in pages {
@@ -922,16 +946,16 @@ impl App {
         g.queue.present(frame);
 
         let title = if self.st.home.is_some() {
-            "Sketch".to_string()
+            "Sharpener".to_string()
         } else if self.session.project.is_some() {
             format!(
-                "{} — {} — Sketch",
+                "{} — {} — Sharpener",
                 self.st.project_name,
                 self.ed.page_name()
             )
         } else {
             format!(
-                "{}{} — Sketch",
+                "{}{} — Sharpener",
                 self.ed.doc.name,
                 if self.ed.is_dirty() { " •" } else { "" }
             )
@@ -948,6 +972,12 @@ impl App {
             self.st.library.dirty = false;
             if let Err(e) = self.st.library.library.save() {
                 self.error(format!("Could not save the library: {e}"));
+            }
+        }
+        if self.st.options_dirty {
+            self.st.options_dirty = false;
+            if let Err(e) = self.st.options.save(&self.session.store.root) {
+                self.error(format!("Could not save options: {e}"));
             }
         }
         self.sync_menu();
@@ -1085,16 +1115,39 @@ fn map_key(k: &WKey) -> Option<Key> {
     })
 }
 
+/// The app icon at 256 px, from the Linux icon theme files that `gen-linux-icons` renders.
+#[cfg(not(target_os = "macos"))]
+fn window_icon() -> Option<winit::window::Icon> {
+    let png = include_bytes!("../packaging/linux/icons/hicolor/256x256/apps/sharpener.png");
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
+}
+
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("Sketch")
+            .with_title("Sharpener")
             .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0));
-        // SKETCH_RS_OPAQUE=1 turns off vibrancy (and window transparency) on macOS.
+        // Windows and X11 show this icon in the title bar, the taskbar and Alt+Tab. macOS takes it
+        // from the app bundle, and Wayland from the desktop entry.
+        #[cfg(not(target_os = "macos"))]
+        let attrs = attrs.with_window_icon(window_icon());
+        // The app id ties the window to the desktop entry in packaging/linux. On Wayland it is
+        // the only way a desktop shell can match the window to that entry, and it is where KDE
+        // takes the taskbar and Alt+Tab icon from. On X11 it sets the window class instead.
+        #[cfg(target_os = "linux")]
+        let attrs = {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            attrs.with_name("sharpener", "sharpener")
+        };
+        // SHARPENER_OPAQUE=1 turns off vibrancy (and window transparency) on macOS.
         #[cfg(target_os = "macos")]
         let translucent = crate::env_var("OPAQUE").is_none();
         #[cfg(target_os = "macos")]
@@ -1119,8 +1172,7 @@ impl ApplicationHandler<UserEvent> for App {
             crate::macos::inset_traffic_lights(&window, x, y);
             self.menu = Some(crate::macos::install_menu());
         }
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = wgpu::Instance::new(crate::render::gpu::instance_descriptor());
         let surface = instance
             .create_surface(window.clone())
             .expect("create surface");
@@ -1132,7 +1184,7 @@ impl ApplicationHandler<UserEvent> for App {
         let adapter_info = adapter.get_info();
         log::info!("adapter: {adapter_info:?}");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("sketch-rs"),
+            label: Some("sharpener"),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         }))
@@ -1250,7 +1302,7 @@ impl ApplicationHandler<UserEvent> for App {
                     logo: s.super_key(),
                 }));
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::CursorMoved { position, .. } if self.st.player.is_none() => {
                 let p = v2(position.x / scale, position.y / scale);
                 if self.captured || self.over_canvas(p) {
                     self.ed.handle(InputEvent::PointerMove {
@@ -1263,7 +1315,7 @@ impl ApplicationHandler<UserEvent> for App {
                     redraw = true;
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } => {
+            WindowEvent::MouseInput { state, button, .. } if self.st.player.is_none() => {
                 let b = match button {
                     MouseButton::Left => Button::Primary,
                     MouseButton::Middle => Button::Middle,
@@ -1303,7 +1355,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 redraw = true;
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.st.player.is_none() => {
                 let p = self
                     .ctx
                     .input(|i| i.pointer.latest_pos())
@@ -1325,7 +1377,7 @@ impl ApplicationHandler<UserEvent> for App {
                     redraw = true;
                 }
             }
-            WindowEvent::PinchGesture { delta, .. } => {
+            WindowEvent::PinchGesture { delta, .. } if self.st.player.is_none() => {
                 let p = self
                     .ctx
                     .input(|i| i.pointer.latest_pos())
@@ -1340,7 +1392,7 @@ impl ApplicationHandler<UserEvent> for App {
                     redraw = true;
                 }
             }
-            WindowEvent::DoubleTapGesture { .. } => {
+            WindowEvent::DoubleTapGesture { .. } if self.st.player.is_none() => {
                 // Trackpad smart zoom (two-finger double tap): toggle fit / 100%.
                 let a = if (self.ed.camera.zoom - 1.0).abs() < 1e-3 {
                     crate::editor::shortcuts::Action::ZoomFit
@@ -1350,7 +1402,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.ed.run(a);
                 redraw = true;
             }
-            WindowEvent::Touch(t) => {
+            WindowEvent::Touch(t) if self.st.player.is_none() => {
                 // Pens and touch screens: forward pressure for ink.
                 let p = v2(t.location.x / scale, t.location.y / scale);
                 let pressure = t.force.map(|f| f.normalized());
@@ -1477,6 +1529,10 @@ impl ApplicationHandler<UserEvent> for App {
         if self.session.project.is_some() {
             self.save_project(true);
         }
+        // Drop the window and the egui state here, while the event loop is still alive. On
+        // Wayland, egui's clipboard runs a helper thread that reads the display socket when it
+        // shuts down, and the socket is gone once the event loop returns.
+        self.gfx = None;
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -1661,7 +1717,7 @@ impl crate::mcp::exec::Host for App {
     }
 }
 
-/// Start the MCP server unless `SKETCH_RS_MCP=0`. Calls wake the event loop through `proxy`.
+/// Start the MCP server unless `SHARPENER_MCP=0`. Calls wake the event loop through `proxy`.
 fn start_mcp(
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
 ) -> Option<(

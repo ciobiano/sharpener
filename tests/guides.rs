@@ -3,10 +3,10 @@
 mod common;
 
 use common::{editor, ev_drag, gpu, key, px, render_canvas};
-use sketch_rs::editor::{Key, Modifiers};
-use sketch_rs::geom::{Rect, v2};
-use sketch_rs::io::{png, svg};
-use sketch_rs::model::{Color, Guide, GuideAlign, GuideKind, Node, NodeKind, Paint};
+use sharpener::editor::{Key, Modifiers};
+use sharpener::geom::{Rect, v2};
+use sharpener::io::{png, svg};
+use sharpener::model::{Color, Guide, GuideAlign, GuideKind, Node, NodeKind, Paint};
 
 fn columns() -> Guide {
     Guide {
@@ -21,7 +21,7 @@ fn columns() -> Guide {
 }
 
 /// A 200x100 white frame at (50, 50) with one opaque red column guide set.
-fn setup() -> sketch_rs::editor::Editor {
+fn setup() -> sharpener::editor::Editor {
     let mut e = editor(400.0, 300.0);
     let id = e.doc.alloc_id();
     let mut n = Node::new(
@@ -98,9 +98,9 @@ fn hidden_guides_are_not_drawn() {
 
 // ------------------------------------------------------------------------------ FX4
 
-use sketch_rs::editor::Editor;
-use sketch_rs::model::NodeId;
-use sketch_rs::render::guides::{guide_quads, snap_lines};
+use sharpener::editor::Editor;
+use sharpener::model::NodeId;
+use sharpener::render::guides::{guide_quads, snap_lines};
 
 /// The frame from `setup` plus a 14x14 rect whose left edge sits at world x = 80.
 fn with_child() -> (Editor, NodeId, NodeId) {

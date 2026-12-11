@@ -2,12 +2,12 @@
 //! saving tokens with the project.
 
 use serde_json::{Value, json};
-use sketch_rs::mcp::{Out, exec};
-use sketch_rs::model::{Color, NodeId, Paint};
-use sketch_rs::project::{Manifest, Store};
+use sharpener::mcp::{Out, exec};
+use sharpener::model::{Color, NodeId, Paint};
+use sharpener::project::{Manifest, Store};
 
 fn store() -> Store {
-    Store::open(std::env::temp_dir().join(format!("sketch-rs-tokens-{:016x}", fastrand::u64(..))))
+    Store::open(std::env::temp_dir().join(format!("sharpener-tokens-{:016x}", fastrand::u64(..))))
         .unwrap()
 }
 
@@ -47,7 +47,7 @@ fn fill(h: &exec::SessionHost, id: NodeId) -> Color {
 }
 
 fn hex(s: &str) -> Color {
-    sketch_rs::mcp::css::color(s).unwrap()
+    sharpener::mcp::css::color(s).unwrap()
 }
 
 /// Brand palette used by most tests.
@@ -335,9 +335,9 @@ fn tokens_and_bindings_are_saved_with_the_project() {
 
 // ------------------------------------------------------------------ inspector token picker
 
-use sketch_rs::mcp::tokens::{link, unlink};
-use sketch_rs::model::NodeKind;
-use sketch_rs::ui::inspector::apply_unlinking;
+use sharpener::mcp::tokens::{link, unlink};
+use sharpener::model::NodeKind;
+use sharpener::ui::inspector::apply_unlinking;
 
 /// A palette with type tokens, an auto layout card with plain values and a text layer in it.
 fn picker_setup(h: &mut exec::SessionHost) -> (NodeId, NodeId) {

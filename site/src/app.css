@@ -25,6 +25,13 @@
 	--display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, 'Segoe UI', sans-serif;
 	/* The app draws its interface in Inter, so the recreations of it do too. */
 	--inter: 'Inter Variable', Inter, var(--sans);
+	/* Corner radii from the app's theme (src/theme.rs), so the page has the app's corners:
+	   controls and rows, slider thumbs, slider tracks, cards, and panels. */
+	--radius-control: 4px;
+	--radius-thumb: 3px;
+	--radius-track: 6px;
+	--radius-card: 8px;
+	--radius-panel: 12px;
 	color-scheme: dark;
 }
 

@@ -3,6 +3,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+	define: { 'import.meta.env.VERCEL': JSON.stringify(process.env.VERCEL === '1') },
 	plugins: [
 		sveltekit({
 			compilerOptions: {

@@ -5,14 +5,14 @@ mod common;
 
 use common::*;
 
-use sketch_rs::demo;
-use sketch_rs::editor::{Button, Editor, InputEvent, Key, Modifiers, Tool};
-use sketch_rs::geom::{Rect, V2, v2};
-use sketch_rs::io::{file, png, svg};
-use sketch_rs::model::{Color, Node, NodeId, NodeKind};
-use sketch_rs::render::frame;
-use sketch_rs::render::scene::{self, ACCENT, CANVAS_BG, GUIDE};
-use sketch_rs::ui::UiState;
+use sharpener::demo;
+use sharpener::editor::{Button, Editor, InputEvent, Key, Modifiers, Tool};
+use sharpener::geom::{Rect, V2, v2};
+use sharpener::io::{file, png, svg};
+use sharpener::model::{Color, Node, NodeId, NodeKind};
+use sharpener::render::frame;
+use sharpener::render::scene::{self, ACCENT, CANVAS_BG, GUIDE};
+use sharpener::ui::UiState;
 
 #[test]
 fn m1_infinite_canvas_pan_and_zoom() {
@@ -499,7 +499,7 @@ fn m5_layers_panel_and_undo_redo() {
 fn m6_save_load_and_export() {
     let Some(g) = gpu() else { return };
     let e = demo::showcase();
-    let dir = std::env::temp_dir().join(format!("sketch-rs-m6-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sharpener-m6-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("launch.sketch-rs");
     file::save(&path, &e.doc, Some(&e.camera)).unwrap();
@@ -556,7 +556,7 @@ fn app_full_ui_screenshot() {
         close(
             img.get_pixel(20, 600).0,
             {
-                let c = sketch_rs::theme::palette(true).sidebar;
+                let c = sharpener::theme::palette(true).sidebar;
                 Color::rgb(c.r(), c.g(), c.b())
             },
             3
@@ -577,6 +577,46 @@ fn app_full_ui_screenshot() {
         e.selection.is_empty(),
         "there is no stale selection after deletion"
     );
+}
+
+#[test]
+fn ui_theme_choice_switches_chrome_and_canvas() {
+    let Some(g) = gpu() else { return };
+    use sharpener::options::ThemeChoice;
+    let mut e = demo::showcase();
+    let mut st = UiState::default();
+    let sidebar = |dark: bool| {
+        let c = sharpener::theme::palette(dark).sidebar;
+        Color::rgb(c.r(), c.g(), c.b())
+    };
+
+    let clear_canvas = |editor: &mut Editor| {
+        editor.camera.pan = v2(100_000.0, 100_000.0);
+    };
+    st.options.theme = ThemeChoice::Light;
+    let light = frame::capture(g, &mut e, &mut st, [800.0, 500.0], 2.0, clear_canvas);
+    st.options.theme = ThemeChoice::Dark;
+    let dark = frame::capture(g, &mut e, &mut st, [800.0, 500.0], 2.0, clear_canvas);
+
+    assert!(
+        close(light.get_pixel(20, 600).0, sidebar(false), 3),
+        "light sidebar"
+    );
+    assert!(
+        close(dark.get_pixel(20, 600).0, sidebar(true), 3),
+        "dark sidebar"
+    );
+    let canvas = |img: &image::RgbaImage, dark: bool| {
+        let (bg, dot) = if dark {
+            (scene::WORKSPACE_BG, scene::WORKSPACE_GRID)
+        } else {
+            (scene::CANVAS_BG, scene::GRID_DOT)
+        };
+        let p = img.get_pixel(800, 590).0;
+        close(p, bg, 3) || close(p, dot, 4)
+    };
+    assert!(canvas(&light, false), "light canvas");
+    assert!(canvas(&dark, true), "dark canvas");
 }
 
 #[test]
@@ -621,7 +661,7 @@ fn m6_svg_export_matches_gpu_render() {
 fn skipped_first_frame_keeps_egui_textures_in_sync() {
     let Some(g) = gpu() else { return };
     let ctx = egui::Context::default();
-    sketch_rs::ui::setup_style(&ctx);
+    sharpener::ui::setup_style(&ctx);
     let mut e = demo::showcase();
     let mut st = UiState::default();
     let (pts, ppp) = ([800.0f32, 600.0f32], 2.0f32);
@@ -641,7 +681,7 @@ fn skipped_first_frame_keeps_egui_textures_in_sync() {
         .collect(),
         ..Default::default()
     };
-    let mut painter = frame::Painter::new(&g.device, sketch_rs::render::gpu::OFFSCREEN_FORMAT);
+    let mut painter = frame::Painter::new(&g.device, sharpener::render::gpu::OFFSCREEN_FORMAT);
     let tex = g.target(size);
     let view = tex.create_view(&Default::default());
     // Frame 1: surface unavailable -> skipped.

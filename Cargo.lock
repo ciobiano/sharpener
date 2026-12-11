@@ -3264,6 +3264,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharpener"
+version = "1.0.0"
+dependencies = [
+ "arboard",
+ "axum",
+ "bytemuck",
+ "dirs",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "env_logger",
+ "fastrand",
+ "fontdb",
+ "i_overlay",
+ "image",
+ "libc",
+ "log",
+ "lyon",
+ "miniz_oxide 0.9.1",
+ "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "pollster",
+ "raw-window-handle",
+ "reqwest",
+ "resvg",
+ "rfd",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "ttf-parser",
+ "usvg",
+ "wgpu",
+ "winit",
+ "winresource",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3315,49 +3360,6 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
-
-[[package]]
-name = "sketch-rs"
-version = "0.1.2"
-dependencies = [
- "arboard",
- "axum",
- "bytemuck",
- "dirs",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "env_logger",
- "fastrand",
- "i_overlay",
- "image",
- "libc",
- "log",
- "lyon",
- "miniz_oxide 0.9.1",
- "muda",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "pollster",
- "raw-window-handle",
- "reqwest",
- "resvg",
- "rfd",
- "rmcp",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "ttf-parser",
- "usvg",
- "wgpu",
- "winit",
-]
 
 [[package]]
 name = "skrifa"
@@ -4821,6 +4823,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "version_check",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! Local-first projects.
 //!
-//! Every project is a folder under the store root (`~/Documents/sketch-rs/` by default):
+//! Every project is a folder under the store root (`~/Documents/Sharpener/` by default):
 //!
 //! ```text
 //! <root>/<Project name>/
@@ -57,9 +57,9 @@ pub struct Project {
     pub manifest: Manifest,
 }
 
-/// Move the projects folder from `old` to `new` unless `new` already exists. If the move fails,
-/// keep using `old` so the projects don't disappear from the home screen.
-fn adopt_old_root(old: PathBuf, new: PathBuf) -> PathBuf {
+/// Move a folder from `old` to `new` unless `new` already exists. If the move fails, keep using
+/// `old` so the projects or settings in it don't disappear.
+pub(crate) fn adopt_old_root(old: PathBuf, new: PathBuf) -> PathBuf {
     if new.exists() || !old.is_dir() {
         return new;
     }
@@ -70,6 +70,17 @@ fn adopt_old_root(old: PathBuf, new: PathBuf) -> PathBuf {
             old
         }
     }
+}
+
+/// The projects folder in `docs`: `Sharpener`. The first time, the folder from before a rename
+/// moves there: Sketch's `sketch-rs`, or else paper-rs's `paper-rs`.
+fn root_in(docs: &Path) -> PathBuf {
+    let new = docs.join("Sharpener");
+    let root = adopt_old_root(docs.join("sketch-rs"), new.clone());
+    if root != new {
+        return root;
+    }
+    adopt_old_root(docs.join("paper-rs"), new)
 }
 
 /// File-system safe folder name for a project name.
@@ -101,8 +112,8 @@ pub(crate) enum HomeLocation {
 }
 
 impl Store {
-    /// `$SKETCH_RS_HOME` (or `$PAPER_RS_HOME`), else `~/Documents/sketch-rs`. A
-    /// `~/Documents/paper-rs` folder from before the rename is moved there the first time.
+    /// `$SHARPENER_HOME` (or the older `$SKETCH_RS_HOME` or `$PAPER_RS_HOME`), else
+    /// `~/Documents/Sharpener`.
     pub fn default_root() -> PathBuf {
         if let Some(p) = crate::env_var("HOME") {
             return PathBuf::from(p);
@@ -110,7 +121,7 @@ impl Store {
         let docs = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
-        adopt_old_root(docs.join("paper-rs"), docs.join("sketch-rs"))
+        root_in(&docs)
     }
 
     pub fn open(root: impl Into<PathBuf>) -> std::io::Result<Store> {
@@ -471,7 +482,7 @@ mod tests {
     use super::*;
 
     pub fn temp_store() -> Store {
-        let root = std::env::temp_dir().join(format!("sketch-rs-store-{:016x}", fastrand::u64(..)));
+        let root = std::env::temp_dir().join(format!("sharpener-store-{:016x}", fastrand::u64(..)));
         Store::open(root).unwrap()
     }
 
@@ -550,7 +561,7 @@ mod tests {
 
     #[test]
     fn projects_folder_from_before_the_rename_moves_once() {
-        let base = std::env::temp_dir().join(format!("sketch-rs-root-{:016x}", fastrand::u64(..)));
+        let base = std::env::temp_dir().join(format!("sharpener-root-{:016x}", fastrand::u64(..)));
         let (old, new) = (base.join("paper-rs"), base.join("sketch-rs"));
         std::fs::create_dir_all(old.join("Plan")).unwrap();
         assert_eq!(adopt_old_root(old.clone(), new.clone()), new);
@@ -563,6 +574,25 @@ mod tests {
             old.exists(),
             "an existing new folder wins and the old one is left alone"
         );
+        std::fs::remove_dir_all(base).ok();
+    }
+
+    #[test]
+    fn projects_folder_from_sketch_or_paper_rs_moves_to_sharpener() {
+        let base = std::env::temp_dir().join(format!("sharpener-docs-{:016x}", fastrand::u64(..)));
+        std::fs::create_dir_all(base.join("sketch-rs/Plan")).unwrap();
+        assert_eq!(root_in(&base), base.join("Sharpener"));
+        assert!(base.join("Sharpener/Plan").is_dir());
+        assert!(!base.join("sketch-rs").exists());
+        // Once Sharpener exists, an older folder that turns up later is left alone.
+        std::fs::create_dir_all(base.join("paper-rs/Old")).unwrap();
+        assert_eq!(root_in(&base), base.join("Sharpener"));
+        assert!(base.join("paper-rs/Old").is_dir());
+        std::fs::remove_dir_all(&base).ok();
+
+        std::fs::create_dir_all(base.join("paper-rs/Old")).unwrap();
+        assert_eq!(root_in(&base), base.join("Sharpener"));
+        assert!(base.join("Sharpener/Old").is_dir());
         std::fs::remove_dir_all(base).ok();
     }
 }
