@@ -44,7 +44,7 @@ npm run preview   # serves the build, including /download
   `scripts/screenshots/src/bin/demo/script.rs`; see Video below.
 - The feature cards: `src/lib/cards/`, one looping animation per card.
 - Version, name, title, description and URLs: `src/lib/site.ts`. When a release ships, update `VERSION` and match the DMG filename in `DOWNLOAD_URL` to the published asset. Check that `/download` redirects to the asset and that GitHub serves it.
-- `static/robots.txt` and `static/sitemap.xml` repeat the site URL; update them if `SITE_URL` changes.
+- `src/routes/robots.txt` and `src/routes/sitemap.xml` build from `SITE_URL`.
 
 ## Images
 
@@ -95,5 +95,11 @@ framework preset is SvelteKit and needs no other settings. Vercel builds every p
 repository, including commits that only touch the app, unless the project has an Ignored Build
 Step.
 
-The canonical URL and the social card URLs come from `SITE_URL` in `src/lib/site.ts`, so every
-deployment, previews included, points them at the production domain.
+The canonical URL, the social card URLs, `robots.txt` and `sitemap.xml` all use one origin,
+worked out in `vite.config.ts` when the site builds:
+
+1. The `SITE_URL` environment variable, if the Vercel project sets it (for a custom domain,
+   such as `https://sharpener.example.com`).
+2. Otherwise the project's production address that Vercel passes to every build
+   (`VERCEL_PROJECT_PRODUCTION_URL`), so previews point at production too.
+3. Otherwise `http://localhost:4173`, for local builds.
