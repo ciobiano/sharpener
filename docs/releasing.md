@@ -1,5 +1,6 @@
 # Releasing
 
+`scripts/release-macos.sh` builds the universal `Sharpener.app` with `sharpener-mcp` inside, signs
 it with a Developer ID certificate, notarizes it and packages `Sharpener.dmg`, plus the zip and
 signed `appcast.xml` that installed copies update from. The one-time credential setup is at the
 top of the script. Releases go to the repository named in `SUFeedURL`. About shows the version
