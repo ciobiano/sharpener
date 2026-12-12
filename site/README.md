@@ -24,7 +24,7 @@ standard builds.
 
 ## Develop
 
-Node 22.17 or later.
+Node 22.17 or later, below 25 (Vercel builds on 24).
 
 ```sh
 npm install
