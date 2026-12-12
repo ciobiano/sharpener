@@ -27,4 +27,3 @@ The commands are in the [README](../README.md#tests).
 | 6. Import / export | `milestone6_pdf_page.png` (PDF rasterized by pdftoppm), `milestone6_excalidraw_import.png`, `milestone6_svg_import.png` |
 | 7. MCP server | `milestone7_mcp.png` (a screen written through `write_html`, captured with `get_screenshot`), `milestone7_mcp_live_xvfb.png` (the live app after Claude Code drew into it over the stdio bridge), `milestone7_mcp_live_windows_arm64.png` (the same on Windows 11 ARM64, over HTTP and the bridge) |
 | Sketch 0.1 | `m1_*` … `m6_*`, `app_demo.png`, `x11_window_xvfb.png` |
-

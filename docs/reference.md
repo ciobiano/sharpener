@@ -135,4 +135,3 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
   text, though they still point at that person. Emoji use egui's black-and-white emoji font.
 * **Linux file dialogs** need an XDG desktop portal. Without one, Save/Open dialogs return
   nothing. The headless CLI is unaffected.
-

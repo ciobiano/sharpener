@@ -109,4 +109,3 @@ Claude Code asks you to confirm the custom development channel. No port setup is
 Post a new comment or reply containing `@Claude Code` or `@agent` (and press Send, unless the Comments view is set to Right away). Each addressed session gets one message with what every comment says, who wrote it, and which layer and page it is on, so the agent starts on the design without looking each thread up. Attachments and older replies stay a `get_comment_thread` call away. You can mention Claude Code before its first reply. Opening a saved project or posting a reply through MCP sends no event. Comments posted while the channel is offline are still available through `list_comment_threads`.
 
 Claude documents the startup flag and organization settings in its [channels reference](https://code.claude.com/docs/en/channels-reference).
-

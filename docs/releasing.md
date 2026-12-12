@@ -14,4 +14,3 @@ to the same release.
 Without a Developer ID certificate, `SIGN_IDENTITY=- scripts/release-macos.sh` signs ad hoc and
 skips notarizing. Gatekeeper blocks that build on other Macs, but on the Mac that built it the
 installed copy still updates through Sparkle from each release you publish.
-
