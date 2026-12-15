@@ -7,7 +7,7 @@ editable screens sit on one infinite canvas, and every project saves as a plain 
 computer. It's written in Rust on `wgpu`, `winit` and `egui`, and AI agents can design on the
 canvas through its built-in MCP server.
 
-**Download:** [sharpener-xi.vercel.app](https://sharpener-xi.vercel.app) ·
+**Download:** [getsharpener.com](https://getsharpener.com) ·
 **Current version:** 1.1.0 ([what changed](CHANGELOG.md))
 
 ![Sharpener main window](docs/screenshots/app_demo.png)
@@ -32,7 +32,7 @@ undo history and autosave.
 
 ## Download
 
-The [download page](https://sharpener-xi.vercel.app/downloads) picks the right build for your
+The [download page](https://getsharpener.com/downloads) picks the right build for your
 system. Every build is also on the
 [releases page](https://github.com/ciobiano/sharpener/releases/latest).
 
