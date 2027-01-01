@@ -137,11 +137,26 @@ pub struct TokenRef {
     pub raw: String,
     /// What `raw` resolved to when it was last applied.
     pub applied: String,
+    /// For a `fontSize` in `em`: the font size it was first applied to. Later token changes
+    /// resolve against this size, so `1.5em` then `2em` gives 24 px then 32 px, not 48 px.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<f64>,
+}
+
+/// A font size relative to the layer's own size (`em`, not `rem`).
+pub fn is_relative_size(v: &str) -> bool {
+    let v = v.trim();
+    v.ends_with("em") && !v.ends_with("rem")
 }
 
 pub const MAX_DESCRIPTION: usize = 1024;
 /// Alias chains longer than this are reported as errors (they are almost surely cycles).
 const MAX_DEPTH: usize = 32;
+/// The longest value aliases may expand to, in bytes. Each alias can repeat another several
+/// times, so without a limit a few short tokens could expand to gigabytes.
+pub const MAX_VALUE_LEN: usize = 4096;
+/// Maximum number of alias lookups during one expansion, bounding zero-byte alias bombs.
+const MAX_EXPANSIONS: usize = 256;
 
 /// `--` followed by letters, digits, `_` or `-`.
 pub fn valid_name(s: &str) -> bool {
@@ -319,20 +334,44 @@ impl Tokens {
 
     /// `value` with every `var()` replaced by what it stands for.
     pub fn substitute(&self, value: &str) -> Result<String, String> {
-        self.subst(value, &mut Vec::new())
+        let mut budget = 0;
+        self.subst(value, &mut Vec::new(), &mut budget)
     }
 
-    fn subst(&self, value: &str, stack: &mut Vec<String>) -> Result<String, String> {
+    fn subst(
+        &self,
+        value: &str,
+        stack: &mut Vec<String>,
+        budget: &mut usize,
+    ) -> Result<String, String> {
+        let too_long = || {
+            Err(format!(
+                "token value is too long once its aliases expand (over {MAX_VALUE_LEN} bytes)"
+            ))
+        };
         let found = vars(value);
         if found.is_empty() {
+            if value.len() > MAX_VALUE_LEN {
+                return too_long();
+            }
             return Ok(value.to_string());
         }
         let mut out = String::new();
         let mut last = 0;
         for (start, end, name, fallback) in found {
+            if out.len() + (start - last) > MAX_VALUE_LEN {
+                return too_long();
+            }
             out.push_str(&value[last..start]);
-            out.push_str(&self.lookup(&name, fallback.as_deref(), stack)?);
+            let resolved = self.lookup(&name, fallback.as_deref(), stack, budget)?;
+            if out.len() + resolved.len() > MAX_VALUE_LEN {
+                return too_long();
+            }
+            out.push_str(&resolved);
             last = end;
+        }
+        if out.len() + (value.len() - last) > MAX_VALUE_LEN {
+            return too_long();
         }
         out.push_str(&value[last..]);
         Ok(out)
@@ -343,7 +382,14 @@ impl Tokens {
         name: &str,
         fallback: Option<&str>,
         stack: &mut Vec<String>,
+        budget: &mut usize,
     ) -> Result<String, String> {
+        if *budget >= MAX_EXPANSIONS {
+            return Err(format!(
+                "token aliases expand too many times (over {MAX_EXPANSIONS})"
+            ));
+        }
+        *budget += 1;
         if stack.iter().any(|s| s == name) {
             stack.push(name.to_string());
             return Err(format!("token alias cycle: {}", stack.join(" → ")));
@@ -354,12 +400,12 @@ impl Tokens {
         match self.get(name) {
             Some(t) => {
                 stack.push(name.to_string());
-                let r = self.subst(&t.value, stack);
+                let r = self.subst(&t.value, stack, budget);
                 stack.pop();
                 r
             }
             None => match fallback {
-                Some(fb) => self.subst(fb, stack),
+                Some(fb) => self.subst(fb, stack, budget),
                 None => Err(format!("unknown token `{name}`")),
             },
         }
@@ -367,15 +413,30 @@ impl Tokens {
 
     /// The fully resolved value of a token.
     pub fn resolve(&self, name: &str) -> Result<String, String> {
-        self.lookup(name, None, &mut Vec::new())
+        let mut budget = 0;
+        self.lookup(name, None, &mut Vec::new(), &mut budget)
     }
 
     /// Check a value for a token of `kind` named `name` (aliases must resolve, without
     /// cycles, to a value of the right type).
     pub fn check(&self, name: &str, kind: TokenType, value: &str) -> Result<(), String> {
         let mut stack = vec![name.to_string()];
-        let resolved = self.subst(value, &mut stack)?;
+        let mut budget = 0;
+        let resolved = self.subst(value, &mut stack, &mut budget)?;
         check_type(kind, &resolved)
+    }
+
+    /// Reject updates that break previously valid aliases depending on `changed`.
+    fn check_dependents(&self, next: &Tokens, changed: &str) -> Result<(), String> {
+        for t in &next.0 {
+            if t.name != changed
+                && has_var(&t.value)
+                && self.check(&t.name, t.kind, &t.value).is_ok()
+            {
+                next.check(&t.name, t.kind, &t.value)?;
+            }
+        }
+        Ok(())
     }
 
     /// Add a token at the end.
@@ -397,25 +458,36 @@ impl Tokens {
             ));
         }
         self.check(name, kind, value)?;
-        self.0.push(Token {
+        let token = Token {
             name: name.to_string(),
             kind,
             value: value.trim().to_string(),
             description: description.trim().to_string(),
-        });
+        };
+        if self.get(name).is_some() {
+            let mut next = self.clone();
+            next.0.push(token);
+            self.check_dependents(&next, name)?;
+            *self = next;
+        } else {
+            self.0.push(token);
+        }
         Ok(())
     }
 
-    /// Change a token's value (checked against its type).
+    /// Change a token's value (checked against its type and dependent aliases).
     pub fn set_value(&mut self, name: &str, value: &str) -> Result<(), String> {
         let kind = self
             .get(name)
             .ok_or(format!("unknown token `{name}`"))?
             .kind;
         self.check(name, kind, value)?;
-        for t in self.0.iter_mut().filter(|t| t.name == name) {
+        let mut next = self.clone();
+        for t in next.0.iter_mut().filter(|t| t.name == name) {
             t.value = value.trim().to_string();
         }
+        self.check_dependents(&next, name)?;
+        *self = next;
         Ok(())
     }
 
@@ -554,7 +626,7 @@ impl Drop for Scope {
 }
 
 /// `short` is a CSS shorthand that sets `long` (both camelCase).
-fn covers(short: &str, long: &str) -> bool {
+pub fn covers(short: &str, long: &str) -> bool {
     short != long
         && match short {
             "background" | "padding" | "margin" => long.starts_with(short),
@@ -625,8 +697,9 @@ pub fn bind(
         for (k, v) in styles {
             // A new value for a property replaces any token link on it, its shorthand or its
             // longhands (`background` / `backgroundColor`, `padding` / `paddingTop`, ...).
-            refs.retain(|j, _| !overlaps(j, k));
+            // A value that can't be resolved isn't applied, so the old link stays.
             if !has_var(v) {
+                refs.retain(|j, _| !overlaps(j, k));
                 out.push((k.clone(), v.clone()));
                 continue;
             }
@@ -636,11 +709,13 @@ pub fn bind(
             };
             match resolved {
                 Ok(r) => {
+                    refs.retain(|j, _| !overlaps(j, k));
                     refs.insert(
                         k.clone(),
                         TokenRef {
                             raw: v.clone(),
                             applied: r.clone(),
+                            base: None,
                         },
                     );
                     out.push((k.clone(), r));
@@ -789,5 +864,63 @@ mod tests {
         );
         assert_eq!(out.len(), 1);
         assert!(refs.is_empty());
+    }
+
+    #[test]
+    fn set_value_rejects_updates_that_push_dependent_aliases_over_the_limit() {
+        let mut t = Tokens::default();
+        t.create(TokenType::FontFamily, "--base", "Inter", "")
+            .unwrap();
+        // 5 doublings gives 32 copies of `--base`: under MAX_VALUE_LEN and MAX_EXPANSIONS
+        // for "Inter", over MAX_VALUE_LEN once `--base` becomes 200 bytes.
+        for i in 1..=5 {
+            let prev = if i == 1 {
+                "var(--base)".to_string()
+            } else {
+                format!("var(--a{})", i - 1)
+            };
+            t.create(
+                TokenType::FontFamily,
+                &format!("--a{i}"),
+                &format!("{prev}, {prev}"),
+                "",
+            )
+            .unwrap();
+        }
+        // An unrelated broken alias (pointing at a removed token) does not block updates.
+        t.create(TokenType::Color, "--temp", "#000000", "").unwrap();
+        t.create(TokenType::Color, "--orphan", "var(--temp)", "")
+            .unwrap();
+        t.remove("--temp");
+        t.create(TokenType::Color, "--other", "#111111", "")
+            .unwrap();
+        assert!(t.set_value("--other", "#222222").is_ok());
+
+        let big = "A".repeat(200);
+        let err = t.set_value("--base", &big).unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        assert_eq!(t.get("--base").unwrap().value, "Inter");
+    }
+
+    #[test]
+    fn zero_byte_alias_expansion_hits_step_budget() {
+        let mut t = Tokens::default();
+        t.0.push(Token {
+            name: "--a0".into(),
+            kind: TokenType::FontFamily,
+            value: String::new(),
+            description: String::new(),
+        });
+        for i in 1..=25 {
+            let prev = format!("var(--a{})", i - 1);
+            t.0.push(Token {
+                name: format!("--a{i}"),
+                kind: TokenType::FontFamily,
+                value: format!("{prev}{prev}"),
+                description: String::new(),
+            });
+        }
+        let err = t.substitute("var(--a25)").unwrap_err();
+        assert!(err.contains("too many times"), "{err}");
     }
 }

@@ -47,6 +47,7 @@ impl Session {
         let pages = p.load_pages()?;
         ed.open_pages(pages, p.manifest.active_page.as_deref());
         ed.tokens = p.manifest.tokens.clone();
+        ed.project_id = Some(p.manifest.id.clone());
         ed.comments = p.manifest.comments.clone();
         ed.project_dir = Some(p.dir.clone());
         // Freshly loaded pages are saved by definition.
@@ -189,6 +190,7 @@ impl Session {
         let r = self.save_all(ed);
         self.project = None;
         ed.project_dir = None;
+        ed.project_id = Some(Editor::scratch_project_id());
         self.dirty_since = None;
         r
     }
