@@ -428,6 +428,7 @@ pub fn picker_type(prop: &str) -> Option<TokenType> {
         "padding" | "gap" => TokenType::Spacing,
         "fontSize" => TokenType::FontSize,
         "fontWeight" => TokenType::FontWeight,
+        "fontFamily" => TokenType::FontFamily,
         _ => return None,
     })
 }
@@ -438,7 +439,7 @@ fn takes(n: &crate::model::Node, prop: &str) -> bool {
     let text = matches!(n.kind, K::Text { .. });
     match prop {
         "backgroundColor" => !text,
-        "color" | "fontWeight" => text,
+        "color" | "fontWeight" | "fontFamily" => text,
         "fontSize" => text || matches!(n.kind, K::Sticky { .. }),
         "borderRadius" => matches!(
             n.kind,
@@ -496,7 +497,7 @@ pub fn link(ed: &mut Editor, ids: &[NodeId], prop: &str, name: &str) -> Result<u
     let field = match prop {
         "backgroundColor" | "color" => "fills",
         "borderRadius" => "radius",
-        "fontSize" | "fontWeight" => "font",
+        "fontSize" | "fontWeight" | "fontFamily" => "font",
         _ => "layout",
     };
     ed.mark_overrides(&linked, field);

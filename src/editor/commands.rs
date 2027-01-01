@@ -21,8 +21,10 @@ pub enum UiEvent {
         node: Option<NodeId>,
         world: crate::geom::V2,
     },
-    /// Ask for the prompt of an image box drawn with the Generate tool.
-    GeneratePrompt(NodeId),
+    /// Toggle between light and dark theme.
+    ToggleTheme,
+    /// Set the app theme preference.
+    SetTheme(crate::options::ThemeChoice),
 }
 
 impl Editor {

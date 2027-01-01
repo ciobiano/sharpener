@@ -16,7 +16,7 @@ pub mod whiteboard;
 use crate::geom::{Camera, Rect, V2, next_zoom_step, v2};
 use crate::history::{History, Recording, Tx};
 use crate::ink::{self, InkBuilder};
-use crate::model::{Color, Document, Node, NodeId, NodeKind, Paint, StrokePoint, TextAlign};
+use crate::model::{Color, Document, Node, NodeId, NodeKind, StrokePoint, TextAlign};
 use crate::text;
 pub use input::{Button, InputEvent, Key, Modifiers};
 pub use pages::{PageSlot, PageStash};
@@ -43,13 +43,10 @@ pub enum Tool {
     Laser,
     /// Pin a comment thread to a layer or a spot on the page.
     Comment,
-    /// Draw the box an AI-generated image will fill, then describe it. No image model is
-    /// connected yet, so the box stays a placeholder.
-    Generate,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 18] = [
+    pub const ALL: [Tool; 17] = [
         Tool::Select,
         Tool::Hand,
         Tool::Frame,
@@ -67,7 +64,6 @@ impl Tool {
         Tool::Eraser,
         Tool::Laser,
         Tool::Comment,
-        Tool::Generate,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -88,7 +84,6 @@ impl Tool {
             Tool::Eraser => "Eraser",
             Tool::Laser => "Laser pointer",
             Tool::Comment => "Comment",
-            Tool::Generate => "Generate image",
         }
     }
     pub fn shortcut(self) -> &'static str {
@@ -110,7 +105,6 @@ impl Tool {
             Tool::Eraser => "E",
             Tool::Laser => "K",
             Tool::Comment => "C",
-            Tool::Generate => "G",
         }
     }
 }
@@ -936,7 +930,6 @@ impl Editor {
             }
             Tool::Frame
             | Tool::Rect
-            | Tool::Generate
             | Tool::Ellipse
             | Tool::Diamond
             | Tool::Polygon
@@ -950,7 +943,7 @@ impl Editor {
                 let origin = self.doc.parent_origin(parent);
                 let kind = match self.tool {
                     Tool::Frame => NodeKind::Frame { clip: true },
-                    Tool::Rect | Tool::Generate => NodeKind::Rect,
+                    Tool::Rect => NodeKind::Rect,
                     Tool::Ellipse => NodeKind::Ellipse,
                     Tool::Polygon => NodeKind::Polygon { sides: 3 },
                     Tool::Diamond => NodeKind::Polygon { sides: 4 },
@@ -965,7 +958,6 @@ impl Editor {
                 };
                 let frame_count = self.doc.nodes.values().filter(|n| n.is_frame()).count();
                 let sketch = self.sketch;
-                let generate = self.tool == Tool::Generate;
                 let id = {
                     let mut tx = self.tx();
                     let id = tx.alloc_id();
@@ -984,11 +976,6 @@ impl Editor {
                     }
                     if matches!(n.kind, NodeKind::Polygon { sides: 4 }) {
                         n.name = "Diamond".into();
-                    }
-                    if generate {
-                        n.name = "Generated image".into();
-                        n.style.fills = vec![Paint::solid(Color::rgb(0xe4, 0xe4, 0xe7))];
-                        n.style.rough = None;
                     }
                     tx.insert(n, parent, None)
                 };
@@ -1689,7 +1676,6 @@ impl Editor {
                     let (w, h) = match tool {
                         Tool::Frame => (400.0, 300.0),
                         Tool::Line => (100.0, 0.0),
-                        Tool::Generate => (256.0, 256.0),
                         _ => (100.0, 100.0),
                     };
                     let parent = self.doc.get(id).and_then(|n| n.parent);
@@ -1707,9 +1693,6 @@ impl Editor {
                 }
                 self.commit();
                 self.tool = Tool::Select;
-                if tool == Tool::Generate {
-                    self.ui_events.push(commands::UiEvent::GeneratePrompt(id));
-                }
             }
             Gesture::Draw { builder, id } => {
                 let zoom = self.camera.zoom;
@@ -2202,6 +2185,8 @@ impl Editor {
             A::ToggleHelp => self.ui_events.push(commands::UiEvent::ToggleHelp),
             A::ToggleGrid => self.ui_events.push(commands::UiEvent::ToggleGrid),
             A::ToggleComments => self.ui_events.push(commands::UiEvent::ToggleComments),
+            A::ToggleTheme => self.ui_events.push(commands::UiEvent::ToggleTheme),
+            A::SetTheme(choice) => self.ui_events.push(commands::UiEvent::SetTheme(choice)),
             A::SelectNext => self.select_sibling(true),
             A::SelectPrev => self.select_sibling(false),
             A::SelectParent => self.select_parent(),

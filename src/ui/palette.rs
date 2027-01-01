@@ -94,7 +94,7 @@ pub fn entries(ed: &Editor, st: &UiState) -> Vec<Entry> {
             cmd: Command::Run(a),
         });
     }
-    for t in Tool::ALL.into_iter().filter(|tool| *tool != Tool::Generate) {
+    for t in Tool::ALL {
         let label = format!("{} tool", t.label());
         if seen.insert(label.clone()) {
             out.push(Entry {
@@ -130,6 +130,26 @@ pub fn entries(ed: &Editor, st: &UiState) -> Vec<Entry> {
         detail: String::new(),
         cmd: Command::ToggleLibrary,
     });
+    out.push(Entry {
+        label: "Toggle dark/light theme".into(),
+        detail: "Theme".into(),
+        cmd: Command::Run(Action::ToggleTheme),
+    });
+    for (label, choice) in [
+        ("Theme: System", crate::options::ThemeChoice::System),
+        ("Theme: Light", crate::options::ThemeChoice::Light),
+        ("Theme: Dark", crate::options::ThemeChoice::Dark),
+    ] {
+        out.push(Entry {
+            label: label.into(),
+            detail: if st.options.theme == choice {
+                "Active".into()
+            } else {
+                "Theme".into()
+            },
+            cmd: Command::Run(Action::SetTheme(choice)),
+        });
+    }
     for (i, p) in ed.pages.iter().enumerate() {
         out.push(Entry {
             label: format!("Go to page: {}", p.name),
@@ -339,5 +359,21 @@ mod tests {
         assert!(r.iter().any(|e| matches!(e.cmd, Command::Layer(_))));
         let r = search(&ed, &st, "page 1");
         assert!(r.iter().any(|e| matches!(e.cmd, Command::Page(0))));
+    }
+
+    #[test]
+    fn search_finds_theme_commands() {
+        let ed = crate::demo::showcase();
+        let st = UiState::default();
+        let r = search(&ed, &st, "theme light");
+        assert!(r.iter().any(|e| matches!(
+            e.cmd,
+            Command::Run(Action::SetTheme(crate::options::ThemeChoice::Light))
+        )));
+        let r = search(&ed, &st, "toggle dark");
+        assert!(
+            r.iter()
+                .any(|e| matches!(e.cmd, Command::Run(Action::ToggleTheme)))
+        );
     }
 }

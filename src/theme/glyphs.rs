@@ -48,7 +48,6 @@ fn svg(icon: Icon) -> Option<&'static str> {
         Icon::Pointer => hugeicon!("pointer"),
         Icon::Pencil => hugeicon!("pencil"),
         Icon::Eraser => hugeicon!("eraser"),
-        Icon::ImageAi => hugeicon!("image-ai"),
         Icon::Eye => hugeicon!("eye"),
         Icon::EyeSlash => hugeicon!("eye-slash"),
         Icon::ChevronUp => hugeicon!("chevron-up"),

@@ -181,6 +181,86 @@ pub(super) fn section_header_add(
             .clicked()
 }
 
+/// A collapsible section header with an optional muted summary while collapsed.
+/// Setting `force_open` expands the section and persists the open state.
+pub(super) fn collapsible_section(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    default_open: bool,
+    force_open: bool,
+    summary: Option<&str>,
+    body: impl FnOnce(&mut Ui),
+) {
+    let id = ui.id().with(("inspector-fold", id_salt));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(default_open);
+    if force_open && !open {
+        open = true;
+        ui.data_mut(|d| d.insert_temp(id, true));
+    }
+    let rect = egui::Rect::from_min_size(
+        ui.available_rect_before_wrap().min,
+        egui::vec2(ui.available_width(), FIELD_H),
+    );
+    let resp = ui.interact(rect, id.with("header"), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::CONTROL_RADIUS, theme::pal(ui).hover);
+    }
+    let p = theme::pal(ui);
+    let chevron = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 8.0, rect.center().y),
+        egui::Vec2::splat(12.0),
+    );
+    theme::paint_icon(
+        ui.painter(),
+        chevron,
+        if open {
+            theme::Icon::ChevronDown
+        } else {
+            theme::Icon::ChevronRight
+        },
+        p.icon_muted,
+    );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(title.to_string(), theme::semibold(theme::BODY), p.text);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        p.text,
+    );
+    if !open
+        && let Some(text) = summary
+        && !text.is_empty()
+    {
+        let sum = ui.painter().layout_no_wrap(
+            text.to_string(),
+            egui::FontId::proportional(theme::SECONDARY),
+            p.secondary,
+        );
+        ui.painter().galley(
+            egui::pos2(
+                rect.right() - 4.0 - sum.size().x,
+                rect.center().y - sum.size().y * 0.5,
+            ),
+            sum,
+            p.secondary,
+        );
+    }
+    ui.allocate_space(rect.size());
+    if resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
+    if open {
+        body(ui);
+    }
+}
+
 /// A number field with its label inside on the left, like Figma's "X 120". Dragging the
 /// label scrubs the value; clicking the value types a new one.
 pub(super) fn num_field(
@@ -1159,9 +1239,11 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             }
             separator(ui);
             appearance(ui, ed, &ids, &first);
-            if crate::render::draw::is_area(&first)
-                && !matches!(first.kind, NodeKind::Stroke { .. })
-            {
+            let is_area = crate::render::draw::is_area(&first)
+                && !matches!(first.kind, NodeKind::Stroke { .. });
+            let is_text = matches!(first.kind, NodeKind::Text { .. });
+            let is_group = matches!(first.kind, NodeKind::Group);
+            if is_area {
                 separator(ui);
                 fills(ui, ed, &ids, &first);
             }
@@ -1173,26 +1255,15 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                 stroke(ui, ed, &ids, &first);
                 effects::side_colors(ui, ed, &ids, &first);
             }
-            if matches!(first.kind, NodeKind::Text { .. }) {
+            if is_text {
                 separator(ui);
                 effects::text_stroke_section(ui, ed, &ids, &first);
             }
-            // Outline and shadows follow Paper's panel order: after the border.
-            if crate::render::draw::is_area(&first)
-                && !matches!(first.kind, NodeKind::Stroke { .. })
-            {
-                separator(ui);
-                outline_section(ui, ed, &ids, &first);
+            // Outer shadow and filters stay visible; less-used sections appear when active or
+            // when added from the More menu below.
+            if is_area || is_text || is_group {
                 separator(ui);
                 shadow_section(ui, ed, &ids, &first, false);
-                separator(ui);
-                shadow_section(ui, ed, &ids, &first, true);
-            }
-            if matches!(first.kind, NodeKind::Text { .. } | NodeKind::Group) {
-                separator(ui);
-                shadow_section(ui, ed, &ids, &first, false);
-                separator(ui);
-                shadow_section(ui, ed, &ids, &first, true);
             }
             separator(ui);
             filters::section(ui, ed, &ids, &first);
@@ -1204,27 +1275,163 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                 separator(ui);
                 sticky_section(ui, ed, &ids, &first);
             }
-            if !matches!(
+            let can_outline = is_area;
+            let show_outline = can_outline
+                && (first.style.outline.is_some() || mixed(ed, &ids, |n| n.style.outline));
+            let can_inner = is_area || is_text || is_group;
+            let show_inner = can_inner
+                && (first.style.shadows.iter().any(|s| s.inset)
+                    || mixed(ed, &ids, |n| {
+                        n.style
+                            .shadows
+                            .iter()
+                            .copied()
+                            .filter(|s| s.inset)
+                            .collect::<Vec<_>>()
+                    }));
+            let can_sketch = !matches!(
                 first.kind,
                 NodeKind::Text { .. }
                     | NodeKind::Stroke { .. }
                     | NodeKind::Group
                     | NodeKind::Sticky { .. }
-            ) {
+            );
+            let show_sketch = can_sketch
+                && (first.style.rough.is_some() || mixed(ed, &ids, |n| n.style.rough.is_some()));
+            let can_guides = first.is_frame();
+            let show_guides = can_guides
+                && (!first.style.guides.is_empty() || mixed(ed, &ids, |n| n.style.guides.clone()));
+            if show_outline {
+                separator(ui);
+                outline_section(ui, ed, &ids, &first);
+            }
+            if show_inner {
+                separator(ui);
+                shadow_section(ui, ed, &ids, &first, true);
+            }
+            if show_sketch {
                 separator(ui);
                 sketch_section(ui, ed, &ids, &first);
             }
             other_styles::section(ui, ed, &ids, &first);
-            if first.is_frame() {
+            if show_guides {
                 separator(ui);
                 guides::section(ui, ed, &ids, &first);
             }
+            let more_outline = can_outline && !show_outline;
+            let more_inner = can_inner && !show_inner;
+            let more_sketch = can_sketch && !show_sketch;
+            let more_guides = can_guides && !show_guides;
+            if more_outline || more_inner || more_sketch || more_guides {
+                separator(ui);
+                more_effects_row(
+                    ui,
+                    ed,
+                    &ids,
+                    more_outline,
+                    more_inner,
+                    more_sketch,
+                    more_guides,
+                );
+            }
             separator(ui);
-            export_section(ui, ed, st);
+            let reveal = std::mem::take(&mut st.reveal_export);
+            if reveal {
+                ui.scroll_to_rect(
+                    egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), FIELD_H),
+                    ),
+                    Some(egui::Align::TOP),
+                );
+            }
+            let summary = export_summary(&st.export);
+            collapsible_section(
+                ui,
+                "selected-export",
+                "Export",
+                false,
+                reveal,
+                Some(&summary),
+                |ui| export_body(ui, ed, st),
+            );
             // Video export of the selected layer, as in Paper's panel after Export.
             separator(ui);
             super::video::video_section(ui, ed, st);
         });
+}
+
+fn more_effects_row(
+    ui: &mut Ui,
+    ed: &mut Editor,
+    ids: &[NodeId],
+    outline: bool,
+    inner_shadow: bool,
+    hand_drawn: bool,
+    guides: bool,
+) {
+    let popup_id = ui.id().with("more-effects-menu");
+    let rect = egui::Rect::from_min_size(
+        ui.available_rect_before_wrap().min,
+        egui::vec2(ui.available_width(), FIELD_H),
+    );
+    let row_resp = ui.interact(rect, popup_id.with("row"), egui::Sense::click());
+    let mut btn_resp = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(FIELD_H);
+        ui.label(title_text("More"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            btn_resp = Some(
+                theme::icon_button(ui, theme::Icon::Plus, FIELD_H, false)
+                    .on_hover_text("Add optional styles"),
+            );
+        });
+    });
+    let btn_resp = btn_resp.unwrap();
+    if row_resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+        || btn_resp.clicked()
+    {
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
+    }
+    egui::Popup::menu(&btn_resp).id(popup_id).show(|ui| {
+        if outline && ui.button("Outline").clicked() {
+            apply(ed, "outline", ids, |n| {
+                n.style.outline = Some(Outline::default());
+            });
+            ui.close();
+        }
+        if inner_shadow && ui.button("Inner shadow").clicked() {
+            apply(ed, "shadows", ids, |n| {
+                n.style.shadows.insert(
+                    0,
+                    Shadow {
+                        inset: true,
+                        y: 2.0,
+                        blur: 4.0,
+                        ..Shadow::default()
+                    },
+                );
+            });
+            ui.close();
+        }
+        if hand_drawn && ui.button("Hand-drawn").clicked() {
+            apply(ed, "rough", ids, |n| {
+                n.style.rough = Some(crate::model::rough::Rough {
+                    seed: (n.id.0 as u32).wrapping_mul(2654435761) | 1,
+                    ..crate::model::rough::Rough::default()
+                });
+            });
+            ui.close();
+        }
+        if guides && ui.button("Layout guides").clicked() {
+            apply(ed, "guides", ids, |n| {
+                n.style.guides.insert(0, crate::model::Guide::default());
+            });
+            ui.close();
+        }
+    });
 }
 
 /// FigJam/Excalidraw-style sticky colours.
@@ -1415,9 +1622,17 @@ fn sketch_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
     }
 }
 
+fn export_summary(spec: &crate::io::export::Spec) -> String {
+    use crate::io::export::Format;
+    match spec.format {
+        Format::Png => format!("PNG · {}x", spec.scale as u8),
+        Format::Svg => "SVG".into(),
+        Format::Pdf => "PDF".into(),
+    }
+}
+
 /// Export settings and button, like Figma's Export section.
 fn export_section(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
-    use crate::io::export::{Format, Scope};
     let reveal = std::mem::take(&mut st.reveal_export);
     if reveal {
         ui.scroll_to_rect(
@@ -1426,6 +1641,11 @@ fn export_section(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
         );
     }
     section_header(ui, "Export", |_| {});
+    export_body(ui, ed, st);
+}
+
+fn export_body(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
+    use crate::io::export::{Format, Scope};
     let spec = &mut st.export;
     row(ui, "Format", |ui| {
         let fmts: Vec<(Format, &str)> = Format::ALL
@@ -2273,6 +2493,117 @@ fn text_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
         }
     });
     let cs = ed.current_char_style();
+    let cur_family = first
+        .text_style
+        .font_family
+        .as_deref()
+        .and_then(|css| crate::fonts::families(css).next())
+        .unwrap_or("Inter");
+    let family_mixed = mixed(ed, ids, |n| {
+        n.text_style
+            .font_family
+            .as_deref()
+            .and_then(|css| crate::fonts::families(css).next())
+            .unwrap_or("Inter")
+            .to_ascii_lowercase()
+    });
+    grid_row(ui, |ui| {
+        let w = ui.available_width();
+        picker::field(ui, ed, ids, first, "fontFamily", w, |ui, ed, fw| {
+            let popup_id = ui.id().with("font-family-popup");
+            let query_id = popup_id.with("query");
+            let label = if family_mixed { "Mixed" } else { cur_family };
+            let resp =
+                dropdown_button(ui, popup_id, label, family_mixed, fw).on_hover_text("Font family");
+            if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+                ui.data_mut(|d| d.remove::<String>(query_id));
+            }
+            egui::Popup::menu(&resp)
+                .id(popup_id)
+                .width(fw.max(180.0))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    let mut query = ui
+                        .data(|d| d.get_temp::<String>(query_id))
+                        .unwrap_or_default();
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text("Search fonts…")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if edit.changed() || !query.is_empty() {
+                        ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
+                    } else {
+                        ui.data_mut(|d| d.remove::<String>(query_id));
+                    }
+                    ui.add_space(4.0);
+                    let needle = query.trim().to_ascii_lowercase();
+                    egui::ScrollArea::vertical()
+                        .max_height(240.0)
+                        .show(ui, |ui| {
+                            let mut any = false;
+                            for fam in crate::fonts::installed_families() {
+                                if !needle.is_empty() && !fam.to_ascii_lowercase().contains(&needle)
+                                {
+                                    continue;
+                                }
+                                any = true;
+                                let selected =
+                                    !family_mixed && fam.eq_ignore_ascii_case(cur_family);
+                                if ui.selectable_label(selected, fam).clicked() {
+                                    let val =
+                                        (!fam.eq_ignore_ascii_case("inter")).then(|| fam.clone());
+                                    ed.set_font_family(ids, val);
+                                    ui.data_mut(|d| d.remove::<String>(query_id));
+                                    ui.close();
+                                }
+                            }
+                            if !any {
+                                ui.label(
+                                    RichText::new("No matching fonts")
+                                        .size(theme::SECONDARY)
+                                        .color(theme::pal(ui).secondary),
+                                );
+                            }
+                        });
+                });
+        });
+    });
+    grid_row(ui, |ui| {
+        let w = ui.available_width();
+        let cur_weight = first.text_style.weight();
+        let weight_mixed = ed.text_edit.is_none() && mixed(ed, ids, |n| n.text_style.weight());
+        picker::field(ui, ed, ids, first, "fontWeight", w, |ui, ed, fw| {
+            let popup_id = ui.id().with("font-weight-popup");
+            let label = if weight_mixed {
+                "Mixed".to_string()
+            } else {
+                crate::fonts::weight_label(cur_weight).into_owned()
+            };
+            let resp = dropdown_button(ui, popup_id, &label, weight_mixed, fw)
+                .on_hover_text("Font weight");
+            egui::Popup::menu(&resp)
+                .id(popup_id)
+                .width(fw.max(140.0))
+                .show(|ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(ui.spacing().combo_height)
+                        .show(ui, |ui| {
+                            for w_val in crate::fonts::weights(cur_family) {
+                                let text =
+                                    format!("{} ({w_val})", crate::fonts::weight_label(w_val));
+                                if ui
+                                    .selectable_label(!weight_mixed && cur_weight == w_val, text)
+                                    .clicked()
+                                {
+                                    ed.set_font_weight(ids, w_val);
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+        });
+    });
     grid_row(ui, |ui| {
         let w = ui.available_width();
         let c = cs.map(|c| c.color).unwrap_or(Color::INK);
@@ -2351,16 +2682,13 @@ fn text_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
         }
     });
     grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        picker::field(ui, ed, ids, first, "fontWeight", w1, |ui, ed, fw| {
-            if toggle_button(ui, "B", cs.is_some_and(|c| c.bold), fw)
-                .on_hover_text("Bold (⌘B)")
-                .clicked()
-            {
-                ed.toggle_bold();
-            }
-        });
-        let [wi, wu, ws] = split_cols::<3>(w2);
+        let [wb, wi, wu, ws] = split_cols::<4>(ui.available_width());
+        if toggle_button(ui, "B", cs.is_some_and(|c| c.bold), wb)
+            .on_hover_text("Bold (⌘B)")
+            .clicked()
+        {
+            ed.toggle_bold();
+        }
         if toggle_button(ui, "I", cs.is_some_and(|c| c.italic), wi)
             .on_hover_text("Italic (⌘I)")
             .clicked()

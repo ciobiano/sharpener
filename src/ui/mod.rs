@@ -172,7 +172,27 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
                 };
             }
             UiEvent::Comment { node, world } => st.comments.start(ed, node, world),
-            UiEvent::GeneratePrompt(id) => st.workspace.ask_prompt(id),
+            UiEvent::ToggleTheme => {
+                toggle_theme(
+                    ui.ctx(),
+                    &mut st.options,
+                    &mut st.options_dirty,
+                    ui.visuals().dark_mode,
+                );
+                ed.status = match st.options.theme {
+                    crate::options::ThemeChoice::Light => "Switched to light theme".into(),
+                    crate::options::ThemeChoice::Dark => "Switched to dark theme".into(),
+                    crate::options::ThemeChoice::System => "Following system theme".into(),
+                };
+            }
+            UiEvent::SetTheme(choice) => {
+                set_theme(ui.ctx(), &mut st.options, &mut st.options_dirty, choice);
+                ed.status = match choice {
+                    crate::options::ThemeChoice::Light => "Switched to light theme".into(),
+                    crate::options::ThemeChoice::Dark => "Switched to dark theme".into(),
+                    crate::options::ThemeChoice::System => "Following system theme".into(),
+                };
+            }
         }
     }
     if st.preview {
@@ -190,7 +210,6 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
     }
     let canvas = workspace::panels(ui, ed, st);
     workspace::floating(ui.ctx(), ed, st, canvas);
-    workspace::generate_prompt(ui.ctx(), ed, st, canvas);
     comments::canvas(ui.ctx(), ed, &mut st.comments, canvas);
     workspace::toolbar(ui.ctx(), ed, st, canvas);
     status(ui.ctx(), ed, canvas);
@@ -828,7 +847,6 @@ fn tool_icon(t: Tool) -> Icon {
         Tool::Pencil => Icon::Pencil,
         Tool::Eraser => Icon::Eraser,
         Tool::Comment => Icon::Comment,
-        Tool::Generate => Icon::ImageAi,
     }
 }
 
@@ -911,8 +929,34 @@ fn help(ctx: &egui::Context, st: &mut UiState, canvas: egui::Rect) {
     }
 }
 
+pub(crate) fn set_theme(
+    ctx: &egui::Context,
+    options: &mut crate::options::Options,
+    dirty: &mut bool,
+    choice: crate::options::ThemeChoice,
+) {
+    if options.theme != choice {
+        options.theme = choice;
+        theme::set_preference(ctx, choice);
+        *dirty = true;
+    }
+}
+
+pub(crate) fn toggle_theme(
+    ctx: &egui::Context,
+    options: &mut crate::options::Options,
+    dirty: &mut bool,
+    dark_now: bool,
+) {
+    let next = if dark_now {
+        crate::options::ThemeChoice::Light
+    } else {
+        crate::options::ThemeChoice::Dark
+    };
+    set_theme(ctx, options, dirty, next);
+}
+
 fn theme_button(ui: &mut Ui, options: &mut crate::options::Options, dirty: &mut bool) {
-    use crate::options::ThemeChoice;
     let dark = ui.visuals().dark_mode;
     let icon = if dark { Icon::Sun } else { Icon::Moon };
     let label = if dark {
@@ -924,13 +968,7 @@ fn theme_button(ui: &mut Ui, options: &mut crate::options::Options, dirty: &mut 
         .on_hover_text(label)
         .clicked()
     {
-        options.theme = if dark {
-            ThemeChoice::Light
-        } else {
-            ThemeChoice::Dark
-        };
-        theme::set_preference(ui.ctx(), options.theme);
-        *dirty = true;
+        toggle_theme(ui.ctx(), options, dirty, dark);
     }
 }
 

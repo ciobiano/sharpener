@@ -75,6 +75,8 @@ pub enum Action {
     ExportPdf,
     CopyAsPng,
     CopyAsSvg,
+    ToggleTheme,
+    SetTheme(crate::options::ThemeChoice),
 }
 
 impl Action {
@@ -620,6 +622,16 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
                 I("Layout Guides", A::ToggleGuides),
                 I("Comments", A::ToggleComments),
                 I("Show/Hide UI", A::ToggleUi),
+                S,
+                Sub(
+                    "Theme",
+                    vec![
+                        I("System", A::SetTheme(crate::options::ThemeChoice::System)),
+                        I("Light", A::SetTheme(crate::options::ThemeChoice::Light)),
+                        I("Dark", A::SetTheme(crate::options::ThemeChoice::Dark)),
+                    ],
+                ),
+                S,
                 I("Keyboard Shortcuts", A::ToggleHelp),
             ],
         ),
@@ -627,7 +639,6 @@ pub fn menus() -> Vec<(&'static str, Vec<MenuEntry>)> {
             "Tools",
             super::Tool::ALL
                 .iter()
-                .filter(|&&tool| tool != Tool::Generate)
                 .map(|t| I(t.label(), A::Tool(*t)))
                 .collect(),
         ),
@@ -673,7 +684,12 @@ mod tests {
                             // Delete is bound to the Delete key; everything should be reachable.
                             assert!(
                                 super::chord_of(*a).is_some()
-                                    || matches!(a, super::Action::ExportSvg),
+                                    || matches!(
+                                        a,
+                                        super::Action::ExportSvg
+                                            | super::Action::ToggleTheme
+                                            | super::Action::SetTheme(_)
+                                    ),
                                 "{label} has no shortcut"
                             );
                         }
