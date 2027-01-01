@@ -3,3 +3,7 @@ target/
 *.asar
 app.asar.unpacked/
 .artifacts/
+docs/screenshots/*
+!docs/screenshots/app_demo.png
+!docs/screenshots/milestone3_figma_core.png
+!docs/screenshots/milestone4_whiteboard.png

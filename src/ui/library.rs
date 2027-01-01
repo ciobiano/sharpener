@@ -161,8 +161,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                                     rect.right_bottom() - egui::vec2(58.0, 24.0),
                                     egui::vec2(52.0, 18.0),
                                 );
-                                ui.painter()
-                                    .rect_filled(badge, theme::CONTROL_RADIUS, p.popover);
+                                ui.painter().rect_filled(badge, 2.0, p.popover);
                                 ui.painter().text(
                                     badge.center(),
                                     egui::Align2::CENTER_CENTER,

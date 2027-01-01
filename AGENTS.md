@@ -150,10 +150,10 @@ For changes to the app:
 
 - `cargo fmt --check` passes.
 - `cargo clippy --all-targets -- -D warnings` passes.
-- `cargo test` passes. The tests rewrite the screenshots in
-  `docs/screenshots/`, and on a Mac most come out different from the
-  committed ones. Unless the change is meant to update them, restore them with
-  `git checkout -- docs/screenshots` before committing.
+- `cargo test` passes. The GPU tests write to `docs/screenshots/` and rewrite
+  the three committed images (`app_demo.png`, `milestone3_figma_core.png`,
+  `milestone4_whiteboard.png`). Unless the change is meant to update them,
+  restore them with `git checkout -- docs/screenshots` before committing.
 
 For changes to `site/`, run the npm commands in `site/`:
 

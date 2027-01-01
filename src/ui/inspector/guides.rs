@@ -2,8 +2,8 @@
 //! drawn over the frame on the canvas. They are not part of the design and never export.
 
 use super::{
-    FIELD_H, GAP, add_remove, apply, color_chip, cols, combo, grid_row, num_field,
-    section_header_add, visibility,
+    add_remove, apply, color_chip, combo, grid_row, num_field, row_main_w, section_header_add,
+    split_cols, visibility,
 };
 use crate::editor::Editor;
 use crate::model::{Guide, GuideAlign, GuideKind, Node, NodeId};
@@ -50,13 +50,9 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], i: usize, g: &Guide) {
         });
     };
     grid_row(ui, |ui| {
-        let kind_w = 84.0;
-        if let Some(k) = combo(ui, "guide-kind", g.kind, &KINDS, kind_w) {
+        let w = row_main_w(ui, 2);
+        if let Some(k) = combo(ui, "guide-kind", g.kind, &KINDS, w) {
             set(ed, &|s| s.kind = k);
-        }
-        let w = (ui.available_width() - (FIELD_H + GAP) * 2.0).max(40.0);
-        if let Some(c) = color_chip(ui, ed, g.color, w, None).color {
-            set(ed, &|s| s.color = c);
         }
         if visibility(ui, g.visible) {
             apply(ed, "guides", ids, |n| {
@@ -73,16 +69,22 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], i: usize, g: &Guide) {
             });
         }
     });
+    grid_row(ui, |ui| {
+        let w = ui.available_width();
+        if let Some(c) = color_chip(ui, ed, g.color, w, None).color {
+            set(ed, &|s| s.color = c);
+        }
+    });
     match g.kind {
         GuideKind::Grid => grid_row(ui, |ui| {
-            let w = cols(ui, 2);
+            let [w, _] = split_cols::<2>(ui.available_width());
             if let Some(v) = num_field(ui, ed, "Size", g.size, 0.5, 1.0..=1e4, w) {
                 set(ed, &|s| s.size = v);
             }
         }),
         GuideKind::Columns | GuideKind::Rows => {
             grid_row(ui, |ui| {
-                let w = cols(ui, 2);
+                let [w1, w2] = split_cols::<2>(ui.available_width());
                 if let Some(v) = num_field(
                     ui,
                     ed,
@@ -90,28 +92,28 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], i: usize, g: &Guide) {
                     f64::from(g.count),
                     0.2,
                     1.0..=f64::from(MAX_TRACKS),
-                    w,
+                    w1,
                 ) {
                     set(ed, &|s| s.count = v.round().max(1.0) as u32);
                 }
                 // Stretch sizes the tracks itself.
                 ui.add_enabled_ui(g.align != GuideAlign::Stretch, |ui| {
-                    if let Some(v) = num_field(ui, ed, "Track", g.size, 0.5, 0.0..=1e4, w) {
+                    if let Some(v) = num_field(ui, ed, "Track", g.size, 0.5, 0.0..=1e4, w2) {
                         set(ed, &|s| s.size = v);
                     }
                 });
             });
             grid_row(ui, |ui| {
-                let w = cols(ui, 2);
-                if let Some(v) = num_field(ui, ed, "Gap", g.gap, 0.5, 0.0..=1e4, w) {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                if let Some(v) = num_field(ui, ed, "Gap", g.gap, 0.5, 0.0..=1e4, w1) {
                     set(ed, &|s| s.gap = v);
                 }
-                if let Some(v) = num_field(ui, ed, "Margin", g.margin, 0.5, 0.0..=1e4, w) {
+                if let Some(v) = num_field(ui, ed, "Margin", g.margin, 0.5, 0.0..=1e4, w2) {
                     set(ed, &|s| s.margin = v);
                 }
             });
             grid_row(ui, |ui| {
-                let w = cols(ui, 2);
+                let [w, _] = split_cols::<2>(ui.available_width());
                 if let Some(a) = combo(ui, "guide-align", g.align, &ALIGNS, w) {
                     set(ed, &|s| s.align = a);
                 }

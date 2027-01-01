@@ -1,8 +1,8 @@
 //! Style panel pieces for text stroke, the drop-shadow mode and per-side border colors.
 
 use super::{
-    FIELD_H, GAP, add_remove, apply, caption, color_chip, cols, combo, grid_row, icon_btn,
-    num_field, section_header, visibility,
+    add_remove, apply, caption, color_chip, combo, grid_row, icon_btn, num_field, row, row_main_w,
+    section_header, split_cols, visibility,
 };
 use crate::editor::Editor;
 use crate::model::{Color, Node, NodeId, NodeKind, Shadow, TextStroke};
@@ -38,7 +38,7 @@ pub(super) fn text_stroke_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], 
     });
     let Some(t) = t else { return };
     grid_row(ui, |ui| {
-        let w = ui.available_width() - FIELD_H - GAP;
+        let w = row_main_w(ui, 1);
         if let Some(c) = color_chip(ui, ed, t.color, w, None).color {
             set(ed, &|t| t.color = c);
         }
@@ -51,11 +51,11 @@ pub(super) fn text_stroke_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], 
         }
     });
     grid_row(ui, |ui| {
-        let w = cols(ui, 2);
-        if let Some(v) = num_field(ui, ed, "Width", t.width, 0.1, 0.0..=500.0, w) {
+        let [w1, w2] = split_cols::<2>(ui.available_width());
+        if let Some(v) = num_field(ui, ed, "Width", t.width, 0.1, 0.0..=500.0, w1) {
             set(ed, &|t| t.width = v);
         }
-        if let Some(v) = combo(ui, "text-stroke-order", t.above_fill, &ORDER, w) {
+        if let Some(v) = combo(ui, "text-stroke-order", t.above_fill, &ORDER, w2) {
             set(ed, &|t| t.above_fill = v);
         }
     });
@@ -68,7 +68,7 @@ pub(super) fn shadow_mode_row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], i: u
     }
     let modes = [(false, "Box shadow"), (true, "Drop shadow")];
     grid_row(ui, |ui| {
-        let w = cols(ui, 2);
+        let [w, _] = split_cols::<2>(ui.available_width());
         if let Some(drop) = combo(ui, "shadow-mode", sh.drop, &modes, w) {
             apply(ed, "shadow mode", ids, |n| {
                 if let Some(s) = n.style.shadows.get_mut(i) {
@@ -94,39 +94,36 @@ pub(super) fn side_colors(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &
     }
     let cur: [Color; 4] = s.stroke_side_colors.unwrap_or([base; 4]);
     let names = ["Top", "Right", "Bottom", "Left"];
-    for pair in 0..2 {
-        grid_row(ui, |ui| {
-            let w = cols(ui, 2);
-            for k in 0..2 {
-                let i = pair * 2 + k;
-                ui.push_id(("side-color", i), |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(w);
-                        if let Some(c) = color_chip(ui, ed, cur[i], w, None).color {
-                            apply(ed, "border color", ids, |n| {
-                                let mut a = n
-                                    .style
-                                    .stroke_side_colors
-                                    .unwrap_or_else(|| [n.style.stroke.unwrap_or(c); 4]);
-                                a[i] = c;
-                                n.style.stroke_side_colors =
-                                    (!a.iter().all(|x| *x == a[0])).then_some(a);
-                                if n.style.stroke_side_colors.is_none() {
-                                    n.style.stroke = Some(a[0]);
-                                }
-                            });
-                        }
-                        caption(ui, names[i]);
-                    });
+    ui.horizontal(|ui| {
+        caption(ui, "Side colors");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if s.stroke_side_colors.is_some()
+                && icon_btn(ui, theme::Icon::Corners, true, "Same color on every side")
+            {
+                apply(ed, "border color", ids, |n| {
+                    n.style.stroke_side_colors = None
                 });
             }
         });
-    }
-    if s.stroke_side_colors.is_some()
-        && icon_btn(ui, theme::Icon::Corners, true, "Same color on every side")
-    {
-        apply(ed, "border color", ids, |n| {
-            n.style.stroke_side_colors = None
+    });
+    for (i, name) in names.into_iter().enumerate() {
+        ui.push_id(("side-color", i), |ui| {
+            row(ui, name, |ui| {
+                let w = ui.available_width();
+                if let Some(c) = color_chip(ui, ed, cur[i], w, None).color {
+                    apply(ed, "border color", ids, |n| {
+                        let mut a = n
+                            .style
+                            .stroke_side_colors
+                            .unwrap_or_else(|| [n.style.stroke.unwrap_or(c); 4]);
+                        a[i] = c;
+                        n.style.stroke_side_colors = (!a.iter().all(|x| *x == a[0])).then_some(a);
+                        if n.style.stroke_side_colors.is_none() {
+                            n.style.stroke = Some(a[0]);
+                        }
+                    });
+                }
+            });
         });
     }
 }

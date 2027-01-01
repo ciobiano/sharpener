@@ -106,7 +106,8 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
   there are no ligatures, complex scripts or RTL. IME preedit is not displayed
   (committed text works).
 * **No rotation.** Nodes are axis-aligned boxes; rotated imports are baked into paths.
-* **Undo granularity.** The selection is not part of history.
+* **Undo granularity.** Selection is not part of history. Page renames undo and redo, while page
+  deletion, design token edits and comments sit outside undo history.
 * **Performance.** Nodes are tessellated once per zoom octave and cached; unchanged frames
   reuse the previous item list and GPU buffers, so panning uploads nothing. With 10k visible
   nodes a cached frame takes ~3 ms (release, `tests/perf.rs`); the first frame at a new zoom
@@ -116,17 +117,15 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 * **Import**: Excalidraw rotation is baked into paths (text rotation is dropped), bound text
   inside shapes stays a separate text layer (except sticky notes), and fonts map to Inter.
   SVG patterns, filters, masks and clip paths are not imported.
-* **MCP**: one project is open at a time, so `fileId` must name the open project (call
-  `open_file` to switch; the user's window switches too). No AI image generation
-  (Paper has it). Moving or duplicating layers between pages isn't
-  supported. Remote `http(s)` images aren't fetched; pass a local path or a `data:` URI.
-  CSS margin, grid, shadows and transforms are reported back as ignored styles.
+* **MCP**: agents can act on background project tabs by `fileId` (call `open_file` to switch the
+  visible window). No AI image generation (Paper has it). Moving or duplicating layers between
+  pages isn't supported. Remote `http(s)` images aren't fetched; pass a local path or a `data:`
+  URI. CSS margin, grid, shadows and transforms are reported back as ignored styles.
 * **Design tokens**: the inspector's token picker covers fill color, corner radius, gap,
   padding, font size, text color and font weight; agents can link any property through
   `var()`. The picker offers a fill token only on a layer with one fill, and links padding on
-  all four sides at once. Token edits aren't part of undo history.
-  Changing a token adds one undo step per page it touches, which undoes the layers but not the
-  token.
+  all four sides at once. Token edits aren't part of undo history. Changing a token adds one
+  undo step per page it touches, which undoes the layers but not the token.
 * **Comments**: there is no live sync. People see each other's comments when they share the
   project folder (a synced folder or git), and two people commenting at the same moment can
   overwrite each other's save. Comments aren't part of undo history. Mentions are

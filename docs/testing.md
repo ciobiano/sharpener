@@ -13,17 +13,10 @@ The commands are in the [README](../README.md#tests).
   library), `tests/workflow.rs` (layers drag, palette, shortcuts), `tests/io.rs` (export,
   import, clipboard, CLI), `tests/mcp.rs` (every MCP tool on a headless session, then an rmcp
   client over HTTP and through the `sharpener-mcp` stdio bridge).
-* **Headless GPU tests** render through wgpu, assert pixels and write the screenshots below.
-  One rasterizes the SVG export with resvg and compares it with the GPU render; one renders
-  the PDF export with pdftoppm when installed.
+* **Headless GPU tests** render through wgpu, assert pixels and write images to
+  `docs/screenshots/`. One rasterizes the SVG export with resvg and compares it with the GPU
+  render; one renders the PDF export with pdftoppm when installed.
 
-| Milestone | Screenshot(s) in `docs/screenshots/` |
-|---|---|
-| 1. Local projects | `milestone1_home.png`, `milestone1_trash.png` |
-| 2. Pages | `milestone2_pages.png` |
-| 3. Figma core | `milestone3_figma_core.png`, `milestone3_canvas.png` |
-| 4. Excalidraw core | `milestone4_whiteboard.png` |
-| 5. Inspector, palette, shortcuts | `milestone5_inspector.png`, `milestone5_palette.png`, `milestone5_shortcuts.png` |
-| 6. Import / export | `milestone6_pdf_page.png` (PDF rasterized by pdftoppm), `milestone6_excalidraw_import.png`, `milestone6_svg_import.png` |
-| 7. MCP server | `milestone7_mcp.png` (a screen written through `write_html`, captured with `get_screenshot`), `milestone7_mcp_live_xvfb.png` (the live app after Claude Code drew into it over the stdio bridge), `milestone7_mcp_live_windows_arm64.png` (the same on Windows 11 ARM64, over HTTP and the bridge) |
-| Sketch 0.1 | `m1_*` … `m6_*`, `app_demo.png`, `x11_window_xvfb.png` |
+Only the three images embedded in `README.md` and `docs/reference.md` stay tracked in git:
+`app_demo.png`, `milestone3_figma_core.png` and `milestone4_whiteboard.png`. The other test
+renders stay gitignored locally and upload as the `screenshots` artifact in CI.

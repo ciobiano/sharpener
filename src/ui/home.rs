@@ -605,7 +605,7 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
     if ui.rect_contains_pointer(response.rect) || response.has_focus() {
         ui.painter().rect_stroke(
             response.rect,
-            theme::CARD_RADIUS,
+            theme::CARD_RADIUS + 6,
             egui::Stroke::new(1.5, p.primary),
             egui::StrokeKind::Inside,
         );
