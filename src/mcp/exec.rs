@@ -1874,7 +1874,7 @@ impl Builder<'_, '_> {
             (w, h) = (Some(natural.0 * s), Some(natural.1 * s));
         }
         let w2 = w.unwrap_or_else(|| h.unwrap() * natural.0 / natural.1);
-        let h2 = h.unwrap_or_else(|| w2 * natural.1 / natural.0);
+        let h2 = h.unwrap_or(w2 * natural.1 / natural.0);
         let mut n = Node::new(NodeId(0), NodeKind::Rect, Rect::new(0.0, 0.0, w2, h2));
         n.id = self.tx.alloc_id();
         n.name = Self::layer_name(el)
