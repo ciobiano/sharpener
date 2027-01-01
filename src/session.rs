@@ -121,9 +121,11 @@ impl Session {
         let wrote = !dirty.is_empty() || ed.meta_dirty;
         p.manifest.pages = pages;
         p.manifest.tokens = ed.tokens.clone();
-        // Threads of deleted pages go with them.
+        // Threads of deleted pages go with them, unless undo can still restore them.
         let ids: Vec<&str> = ed.pages.iter().map(|s| s.id.as_str()).collect();
-        let gone = ed.comments.retain_pages(&ids);
+        let mut gone = ed.comments.retain_pages(&ids);
+        let keep = ed.referenced_attachment_files();
+        gone.retain(|a| !keep.contains(&a.file));
         crate::comments::remove_files(&p.dir, &gone);
         p.manifest.comments = ed.comments.clone();
         self.thumb_stale |= p.manifest.active_page.as_deref() != Some(ed.active_page_id());

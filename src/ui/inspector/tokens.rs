@@ -6,7 +6,7 @@
 
 use super::{seal_on_release, separator};
 use crate::editor::Editor;
-use crate::mcp::{css, tokens::refresh};
+use crate::mcp::css;
 use crate::model::Color;
 use crate::theme;
 use crate::tokens::{Token, TokenType};
@@ -78,12 +78,13 @@ pub fn section(ui: &mut Ui, ed: &mut Editor) {
                 for kind in TokenType::ALL {
                     if ui.button(kind.label()).clicked() {
                         let name = new_name(ed, kind);
+                        let before = ed.tokens.clone();
                         if ed
                             .tokens
                             .create(kind, &name, kind.default_value(), "")
                             .is_ok()
                         {
-                            ed.meta_dirty = true;
+                            ed.record_token_change("Create token", before, &[], None);
                             ed.status = format!("Added token {name}");
                         }
                         ui.close();
@@ -194,23 +195,22 @@ fn token_row(ui: &mut Ui, ed: &mut Editor, t: &Token, salt: &str) -> Option<Edit
 }
 
 fn apply(ed: &mut Editor, e: Edit) {
+    let before = ed.tokens.clone();
     let r = match &e {
-        Edit::Rename(old, new) => ed
-            .tokens
-            .rename(old, new)
-            .map(|()| refresh(ed, &[(old.clone(), new.clone())], None)),
-        Edit::Value(name, v) => ed
-            .tokens
-            .set_value(name, v)
-            .map(|()| refresh(ed, &[], Some(&format!("token:{name}")))),
+        Edit::Rename(old, new) => ed.tokens.rename(old, new).map(|()| {
+            ed.record_token_change("Rename token", before, &[(old.clone(), new.clone())], None)
+        }),
+        Edit::Value(name, v) => ed.tokens.set_value(name, v).map(|()| {
+            let key = format!("token:{name}");
+            ed.record_token_change("Update token", before, &[], Some(&key))
+        }),
         Edit::Delete(name) => {
             ed.tokens.remove(name);
-            Ok(refresh(ed, &[], None))
+            Ok(ed.record_token_change("Delete token", before, &[], None))
         }
     };
     match r {
         Ok(layers) => {
-            ed.meta_dirty = true;
             ed.status = match (&e, layers) {
                 (Edit::Delete(n), _) => format!("Deleted token {n}"),
                 (_, 0) => "Token updated".into(),

@@ -92,6 +92,7 @@ fn str_field<'a>(e: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
 }
 
 pub fn create_tokens(ed: &mut Editor, args: &Map<String, Value>) -> ToolResult {
+    let before = ed.tokens.clone();
     let mut results = Vec::new();
     let mut created = 0;
     for e in entries(args)? {
@@ -116,14 +117,14 @@ pub fn create_tokens(ed: &mut Editor, args: &Map<String, Value>) -> ToolResult {
     }
     let mut v = json!({"results": results});
     if created > 0 {
-        ed.meta_dirty = true;
         // A repeated name overrides the earlier definition, which can change bound layers.
-        v["layersUpdated"] = json!(refresh(ed, &[], None));
+        v["layersUpdated"] = json!(ed.record_token_change("Create tokens", before, &[], None));
     }
     text(v)
 }
 
 pub fn set_tokens(ed: &mut Editor, args: &Map<String, Value>) -> ToolResult {
+    let before = ed.tokens.clone();
     let mut results = Vec::new();
     let mut renames: Vec<(String, String)> = Vec::new();
     let mut changed = false;
@@ -171,8 +172,7 @@ pub fn set_tokens(ed: &mut Editor, args: &Map<String, Value>) -> ToolResult {
     }
     let mut v = json!({"results": results});
     if changed {
-        ed.meta_dirty = true;
-        v["layersUpdated"] = json!(refresh(ed, &renames, None));
+        v["layersUpdated"] = json!(ed.record_token_change("Update tokens", before, &renames, None));
     }
     text(v)
 }
@@ -182,8 +182,18 @@ pub fn set_tokens(ed: &mut Editor, args: &Map<String, Value>) -> ToolResult {
 /// With `coalesce`, repeated refreshes under the same key (a color picker being dragged) merge
 /// into one undo step. Returns the number of layers changed.
 pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&str>) -> usize {
+    refresh_pages(ed, renames, coalesce).0
+}
+
+/// Same as [`refresh`], also returning the ids of pages whose history received a change.
+pub(crate) fn refresh_pages(
+    ed: &mut Editor,
+    renames: &[(String, String)],
+    coalesce: Option<&str>,
+) -> (usize, Vec<String>) {
     let tokens = ed.tokens.clone();
     let mut changed = 0;
+    let mut touched_pages = Vec::new();
     for page in 0..ed.pages.len() {
         let mut ids: Vec<NodeId> = ed
             .page_doc(page)
@@ -197,7 +207,8 @@ pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&
         }
         ids.sort_by_key(|id| id.0);
         let page_id = ed.pages[page].id.clone();
-        changed += ed.with_page(page, |ed| {
+        let (page_changed, page_touched) = ed.with_page(page, |ed| {
+            let before_gen = ed.history.generation();
             let work = |tx: &mut Tx| {
                 // Snapshot nodes and parent sizes before mutating anything so anchor probes see
                 // the pre-refresh layout regardless of iteration order.
@@ -270,13 +281,18 @@ pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&
                 }
                 touched.len()
             };
-            match coalesce {
+            let count = match coalesce {
                 Some(key) => ed.edit_coalescing("Update tokens", key, work),
                 None => ed.edit("Update tokens", work),
-            }
+            };
+            (count, ed.history.generation() != before_gen)
         });
+        changed += page_changed;
+        if page_touched {
+            touched_pages.push(page_id);
+        }
     }
-    changed
+    (changed, touched_pages)
 }
 
 fn is_anchor(prop: &str) -> bool {

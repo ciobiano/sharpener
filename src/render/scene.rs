@@ -724,7 +724,65 @@ fn overlay(mb: &mut MeshBuilder, ed: &Editor, offset: V2, workspace: bool) {
     }
     vector_edit_overlay(mb, ed, &v, accent);
     whiteboard_overlay(mb, ed, &v, accent);
+    gradient_overlay(mb, ed, &v, accent);
     mb.set_clip(None);
+}
+
+/// Interactive guide lines, endpoints, radius handles and stop dots for the selected gradient.
+fn gradient_overlay(mb: &mut MeshBuilder, ed: &Editor, v: &View, accent: [f32; 4]) {
+    use crate::editor::GradientHandle;
+    let Some((id, fill_index, wr)) = ed.active_gradient() else {
+        return;
+    };
+    let Some(paint) = ed.doc.get(id).and_then(|n| n.style.fills.get(fill_index)) else {
+        return;
+    };
+    let at = |u: V2| v.to_screen(v2(wr.x + u.x * wr.w, wr.y + u.y * wr.h));
+    let halo = [0.0, 0.0, 0.0, 0.45];
+    let guide = [1.0, 1.0, 1.0, 0.95];
+    let draw_guide = |mb: &mut MeshBuilder, a: V2, b: V2| {
+        mb.line(a, b, 3.0, halo);
+        mb.line(a, b, 1.5, guide);
+    };
+    match paint {
+        crate::model::Paint::Linear { from, to, .. } => draw_guide(mb, at(*from), at(*to)),
+        crate::model::Paint::Radial { center, radius, .. } => {
+            let c = at(*center);
+            let ex = v.to_screen(v2(
+                wr.x + (center.x + radius.x) * wr.w,
+                wr.y + center.y * wr.h,
+            ));
+            let ey = v.to_screen(v2(
+                wr.x + center.x * wr.w,
+                wr.y + (center.y + radius.y) * wr.h,
+            ));
+            draw_guide(mb, c, ex);
+            draw_guide(mb, c, ey);
+        }
+        _ => return,
+    }
+    for (handle, wp, color) in ed.gradient_handle_positions(id, fill_index, wr) {
+        let sp = v.to_screen(wp);
+        match handle {
+            GradientHandle::Stop(_) => {
+                mb.circle(sp, 5.5, halo);
+                mb.circle(sp, 4.5, [1.0; 4]);
+                mb.circle(sp, 3.0, rgba(color));
+            }
+            GradientHandle::RadialEdgeX | GradientHandle::RadialEdgeY => {
+                mb.circle(sp, 7.5, halo);
+                mb.circle(sp, 6.5, accent);
+                mb.circle(sp, 4.5, rgba(color));
+            }
+            GradientHandle::LinearFrom
+            | GradientHandle::LinearTo
+            | GradientHandle::RadialCenter => {
+                mb.circle(sp, 7.5, halo);
+                mb.circle(sp, 6.5, [1.0; 4]);
+                mb.circle(sp, 4.5, rgba(color));
+            }
+        }
+    }
 }
 
 /// Arrow handles, bind targets, quick-connect knobs and the laser trail.

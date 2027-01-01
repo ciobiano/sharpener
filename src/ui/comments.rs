@@ -1668,7 +1668,9 @@ fn apply(ed: &mut Editor, st: &mut CommentsUi, acts: Vec<Act>) {
             Act::Post => {
                 if let Some(mut n) = st.new.take() {
                     let draft = n.composer.take();
-                    let id = ed.comments.add_thread(&me, &n.pin, draft, &ed.doc, now);
+                    let id = ed.edit_comments("Add comment", |comments, doc| {
+                        comments.add_thread(&me, &n.pin, draft, doc, now)
+                    });
                     route(ed, &id);
                     st.open = Some(id);
                     st.focus = true;
@@ -1678,40 +1680,60 @@ fn apply(ed: &mut Editor, st: &mut CommentsUi, acts: Vec<Act>) {
             }
             Act::Reply(t) => {
                 let draft = st.reply.take();
-                changed = true;
-                ed.comments
-                    .reply(&t, &me, draft, now)
-                    .map(|_| route(ed, &t))
+                let res = ed.edit_comments("Reply to comment", |comments, _| {
+                    comments.reply(&t, &me, draft, now)
+                });
+                if res.is_ok() {
+                    changed = true;
+                }
+                res.map(|_| route(ed, &t))
             }
             Act::React(t, m, e) => {
-                changed = true;
-                ed.comments.react(&t, Some(&m), &e, &me, None).map(|_| ())
+                let res = ed.edit_comments("React to comment", |comments, _| {
+                    comments.react(&t, Some(&m), &e, &me, None).map(|_| ())
+                });
+                if res.is_ok() {
+                    changed = true;
+                }
+                res
             }
             Act::Status(t, s) => {
-                changed = true;
-                if s == Status::Resolved {
-                    // A closed thread has nothing left to send.
-                    ed.comments.drop_pending(&t);
+                let label = if s == Status::Resolved {
+                    "Resolve comment"
+                } else {
+                    "Reopen comment"
+                };
+                let res = ed.edit_comments(label, |comments, _| {
+                    if s == Status::Resolved {
+                        // A closed thread has nothing left to send.
+                        comments.drop_pending(&t);
+                    }
+                    comments.set_status(&t, s, &me, now)
+                });
+                if res.is_ok() {
+                    changed = true;
                 }
-                ed.comments.set_status(&t, s, &me, now)
+                res
             }
             Act::DeleteMessage(t, m) => {
-                changed = true;
-                ed.comments.delete_message(&t, &m).map(|gone| {
-                    if let Some(dir) = &ed.project_dir {
-                        comments::remove_files(dir, &gone);
-                    }
-                })
+                let res = ed.edit_comments("Delete comment", |comments, _| {
+                    comments.delete_message(&t, &m).map(|_| ())
+                });
+                if res.is_ok() {
+                    changed = true;
+                }
+                res
             }
             Act::DeleteThread(t) => {
-                changed = true;
-                st.open = None;
-                st.drafts.remove(&t);
-                ed.comments.delete_thread(&t).map(|gone| {
-                    if let Some(dir) = &ed.project_dir {
-                        comments::remove_files(dir, &gone);
-                    }
-                })
+                let res = ed.edit_comments("Delete comment thread", |comments, _| {
+                    comments.delete_thread(&t).map(|_| ())
+                });
+                if res.is_ok() {
+                    st.open = None;
+                    st.drafts.remove(&t);
+                    changed = true;
+                }
+                res
             }
             Act::Open(path) => {
                 ed.requests.push(AppRequest::OpenFile(path));
