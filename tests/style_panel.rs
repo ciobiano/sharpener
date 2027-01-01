@@ -966,3 +966,140 @@ fn capture_after_style_panels() {
         img.save(dir.join(spec.name)).unwrap();
     }
 }
+
+fn plain_rect_editor() -> Editor {
+    doc_with(vec![rect(8.0)]).0
+}
+
+fn plain_text_editor() -> Editor {
+    doc_with(vec![text_node()]).0
+}
+
+#[test]
+fn font_family_and_weight_pickers_update_text_style_and_bold() {
+    let (ed, ids) = doc_with(vec![text_node()]);
+    let mut p = Panel::new(ed);
+    let out = p.settle();
+    let family = texts(&out, "Inter");
+    assert_eq!(family.len(), 1, "Typography shows Inter family picker");
+    let weight = texts(&out, "Regular");
+    assert_eq!(weight.len(), 1, "Typography shows Regular weight picker");
+
+    // Open weight menu and select Medium (500).
+    p.click(weight[0]);
+    let med = texts(&p.settle(), "Medium (500)");
+    assert_eq!(med.len(), 1, "weight menu lists Medium (500)");
+    p.click(med[0]);
+    let out = p.settle();
+    let n = p.ed.doc.get(ids[0]).unwrap();
+    assert_eq!(n.text_style.font_weight, Some(500));
+    assert!(!n.text_style.bold);
+    assert_eq!(texts(&out, "Medium").len(), 1);
+
+    // Select Bold (700) and verify `bold` stays aligned.
+    p.click(texts(&out, "Medium")[0]);
+    let bold = texts(&p.settle(), "Bold (700)");
+    assert_eq!(bold.len(), 1);
+    p.click(bold[0]);
+    p.settle();
+    let n = p.ed.doc.get(ids[0]).unwrap();
+    assert_eq!(n.text_style.font_weight, Some(700));
+    assert!(n.text_style.bold);
+
+    // Undo restores Medium (500).
+    p.ed.undo();
+    let n = p.ed.doc.get(ids[0]).unwrap();
+    assert_eq!(n.text_style.font_weight, Some(500));
+    assert!(!n.text_style.bold);
+
+    // Opening family menu lists Inter and keeps popup interactive.
+    let inter = texts(&p.settle(), "Inter")[0];
+    p.click(inter);
+    let out = p.settle();
+    assert!(texts(&out, "Inter").len() >= 2);
+}
+
+#[test]
+fn calmer_style_panel_hides_inactive_optional_sections_under_more_and_collapses_export_and_video() {
+    let (ed, ids) = doc_with(vec![rect(8.0)]);
+    let mut p = Panel::new(ed);
+    let out = p.settle();
+    assert!(texts(&out, "Outline").is_empty());
+    assert!(texts(&out, "Inner shadow").is_empty());
+    assert!(texts(&out, "Hand-drawn").is_empty());
+    assert!(texts(&out, "Guides").is_empty());
+    assert_eq!(texts(&out, "More").len(), 1);
+    assert!(
+        texts(&out, "Copy as PNG").is_empty(),
+        "Export starts collapsed"
+    );
+    assert!(texts(&out, "Record").is_empty(), "Video starts collapsed");
+
+    // Clicking More and choosing Outline reveals the Outline section.
+    p.click(texts(&out, "More")[0]);
+    let out = p.settle();
+    let opt = texts(&out, "Outline");
+    assert_eq!(opt.len(), 1);
+    p.click(opt[0]);
+    let out = p.settle();
+    assert!(p.ed.doc.get(ids[0]).unwrap().style.outline.is_some());
+    assert!(!texts(&out, "Outline").is_empty());
+
+    // Clicking Export and Video expands them.
+    p.click(texts(&out, "Export")[0]);
+    let out = p.settle();
+    assert!(!texts(&out, "Copy as PNG").is_empty());
+    p.click(texts(&out, "Video")[0]);
+    let out = p.settle();
+    assert!(!texts(&out, "Record").is_empty());
+}
+
+#[test]
+fn capture_ui_workflow_pack_panels() {
+    let Some(g) = gpu() else { return };
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(".artifacts/ui-workflow-pack/after");
+    std::fs::create_dir_all(&dir).unwrap();
+    struct CaptureSpec {
+        name: &'static str,
+        build: fn() -> Editor,
+        width: f32,
+        height: f32,
+        light: bool,
+    }
+    let specs = [
+        CaptureSpec {
+            name: "style-panel-plain-rect-dark.png",
+            build: plain_rect_editor,
+            width: 312.0,
+            height: 780.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "style-panel-dark.png",
+            build: showcase,
+            width: 312.0,
+            height: 1320.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "text-typography-dark.png",
+            build: plain_text_editor,
+            width: 312.0,
+            height: 1050.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "text-linked-dark.png",
+            build: linked_text_editor,
+            width: 312.0,
+            height: 1050.0,
+            light: false,
+        },
+    ];
+    for spec in specs {
+        let (panel, out) = render_sized((spec.build)(), spec.width, spec.height, 8.0, spec.light);
+        let img = capture_sized(g, &panel, out, spec.width, spec.height);
+        img.save(dir.join(spec.name)).unwrap();
+    }
+}

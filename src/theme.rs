@@ -349,7 +349,6 @@ pub enum Icon {
     Text,
     Pencil,
     Eraser,
-    ImageAi,
     Ink,
     Eye,
     EyeSlash,
@@ -453,7 +452,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
         | Icon::Pointer
         | Icon::Pencil
         | Icon::Eraser
-        | Icon::ImageAi
         | Icon::Eye
         | Icon::EyeSlash
         | Icon::ChevronUp

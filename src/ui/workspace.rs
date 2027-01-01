@@ -18,7 +18,7 @@ const CONTROL_H: f32 = theme::CONTROL_HEIGHT;
 const FLOAT_INSET: f32 = 10.0;
 const TAB_W: f32 = 184.0;
 const TAB_H: f32 = 28.0;
-const PRIMARY_TOOLS: [Tool; 9] = [
+const PRIMARY_TOOLS: [Tool; 8] = [
     Tool::Select,
     Tool::Pen,
     Tool::Hand,
@@ -27,14 +27,12 @@ const PRIMARY_TOOLS: [Tool; 9] = [
     Tool::Text,
     Tool::Comment,
     Tool::Eraser,
-    Tool::Generate,
 ];
 /// The dock keeps these when the canvas is too narrow for every primary tool; the rest move
 /// into More.
 const NARROW_TOOLS: [Tool; 4] = [Tool::Select, Tool::Pen, Tool::Hand, Tool::Frame];
 /// Width the dock needs to show every primary tool.
 const DOCK_ROOM: f32 = 480.0;
-const PROMPT_W: f32 = 288.0;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum LeftTab {
@@ -60,20 +58,12 @@ enum AgentView {
     Comments,
 }
 
-/// The prompt for an image box drawn with the Generate tool.
-struct GenerateDraft {
-    node: crate::model::NodeId,
-    prompt: String,
-    focus: bool,
-}
-
 #[derive(Default)]
 pub struct WorkspaceUi {
     left_tab: LeftTab,
     project_rename: Option<String>,
     right_tab: RightTab,
     agent_view: AgentView,
-    generate: Option<GenerateDraft>,
     /// Both sidebars are hidden (⌘\). The inspector then floats over the canvas while
     /// something is selected.
     pub collapsed: bool,
@@ -103,14 +93,6 @@ impl WorkspaceUi {
         self.right_tab = RightTab::Agent;
         self.agent_view = AgentView::Comments;
         self.collapsed = false;
-    }
-
-    pub(super) fn ask_prompt(&mut self, node: crate::model::NodeId) {
-        self.generate = Some(GenerateDraft {
-            node,
-            prompt: String::new(),
-            focus: true,
-        });
     }
 }
 
@@ -493,7 +475,7 @@ fn project_button(ui: &mut Ui, name: &str, state: Option<&str>, width: f32) -> R
     resp.on_hover_text(name)
 }
 
-fn project_menu(button: &Response, ed: &mut Editor, st: &UiState) {
+fn project_menu(button: &Response, ed: &mut Editor, st: &mut UiState) {
     egui::Popup::menu(button).show(|ui| {
         for (label, action) in [
             ("Open project…", Action::Open),
@@ -503,6 +485,22 @@ fn project_menu(button: &Response, ed: &mut Editor, st: &UiState) {
         ] {
             super::menu_item(ui, ed, label, action);
         }
+        ui.separator();
+        ui.menu_button("Theme", |ui| {
+            for (label, choice) in [
+                ("System", crate::options::ThemeChoice::System),
+                ("Light", crate::options::ThemeChoice::Light),
+                ("Dark", crate::options::ThemeChoice::Dark),
+            ] {
+                if ui
+                    .selectable_label(st.options.theme == choice, label)
+                    .clicked()
+                {
+                    super::set_theme(ui.ctx(), &mut st.options, &mut st.options_dirty, choice);
+                    ui.close();
+                }
+            }
+        });
         ui.separator();
         for i in 0..ed.pages.len() {
             if ui
@@ -830,93 +828,6 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     }
 }
 
-/// The prompt card under a box drawn with the Generate tool. No image model is connected
-/// yet, so Generate stays off and the box remains a placeholder.
-pub(super) fn generate_prompt(
-    ctx: &egui::Context,
-    ed: &mut Editor,
-    st: &mut UiState,
-    canvas: Rect,
-) {
-    let Some(draft) = &mut st.workspace.generate else {
-        return;
-    };
-    let Some(world) = ed.doc.world_rect(draft.node) else {
-        st.workspace.generate = None;
-        return;
-    };
-    let screen = |x: f64, y: f64| {
-        let s = ed.camera.world_to_screen(crate::geom::v2(x, y));
-        canvas.min + vec2(s.x as f32, s.y as f32)
-    };
-    let top = screen(world.x, world.y);
-    let bottom = screen(world.x + world.w, world.y + world.h);
-    let width = PROMPT_W.min((canvas.width() - 2.0 * FLOAT_INSET).max(1.0));
-    let half = (width / 2.0 + FLOAT_INSET).min(canvas.width() / 2.0);
-    let travel = (canvas.width() / 2.0 - half).max(0.0);
-    let x =
-        canvas.center().x + ((top.x + bottom.x) / 2.0 - canvas.center().x).clamp(-travel, travel);
-    let y = (bottom.y + 8.0).min(canvas.bottom() - 220.0);
-    let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    egui::Area::new(Id::new("workspace-generate-prompt"))
-        .order(egui::Order::Foreground)
-        .pivot(Align2::CENTER_TOP)
-        .fixed_pos(pos2(x, y))
-        .show(ctx, |ui| {
-            let p = theme::pal(ui);
-            float_frame(ui).show(ui, |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = theme::ROW_GAP + 2.0;
-                ui.horizontal(|ui| {
-                    let r = ui
-                        .allocate_exact_size(egui::Vec2::splat(theme::TOOL_GLYPH), Sense::hover())
-                        .0;
-                    theme::paint_icon(ui.painter(), r, Icon::ImageAi, p.icon);
-                    ui.label(super::title_text("Generate image"));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{:.0} × {:.0}",
-                                world.w.round(),
-                                world.h.round()
-                            ))
-                            .size(theme::SECONDARY)
-                            .color(p.tertiary),
-                        );
-                    });
-                });
-                let edit = ui.add(
-                    egui::TextEdit::multiline(&mut draft.prompt)
-                        .hint_text("Describe the image you want")
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-                if std::mem::take(&mut draft.focus) {
-                    edit.request_focus();
-                }
-                ui.label(
-                    RichText::new(
-                        "No image model is connected yet, so the box stays a placeholder.",
-                    )
-                    .size(theme::SECONDARY)
-                    .color(p.tertiary),
-                );
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add_enabled(false, Button::new("Generate"))
-                            .on_disabled_hover_text("Connect an image model to generate images");
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
-                });
-            });
-        });
-    if close {
-        st.workspace.generate = None;
-    }
-}
-
 #[derive(Clone, Copy)]
 struct TabMotion {
     start: f64,
@@ -1117,21 +1028,6 @@ fn icon_control(
 }
 
 fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced: bool) {
-    if tool == Tool::Generate {
-        if icon_control(
-            ui,
-            Icon::Image,
-            "Place Image (9) · Image generation unavailable",
-            false,
-            framed,
-            reduced,
-        )
-        .clicked()
-        {
-            ed.run(Action::PlaceImage);
-        }
-        return;
-    }
     let label = format!("{} ({})", tool.label(), tool.shortcut());
     if icon_control(
         ui,
@@ -1148,10 +1044,6 @@ fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced:
 }
 
 fn tool_menu_item(ui: &mut Ui, ed: &mut Editor, tool: Tool) {
-    if tool == Tool::Generate {
-        super::menu_item(ui, ed, "Place Image…", Action::PlaceImage);
-        return;
-    }
     let action = Action::Tool(tool);
     if ui
         .add(
@@ -1166,7 +1058,13 @@ fn tool_menu_item(ui: &mut Ui, ed: &mut Editor, tool: Tool) {
     }
 }
 
-fn zoom_control(ui: &mut Ui, ed: &mut Editor, light_canvas: &mut bool) {
+fn zoom_control(
+    ui: &mut Ui,
+    ed: &mut Editor,
+    light_canvas: &mut bool,
+    options: &mut crate::options::Options,
+    options_dirty: &mut bool,
+) {
     let zoom = ui
         .add(
             disclosure_button(ui, title(format!("{:.0}%", ed.camera.zoom * 100.0)))
@@ -1188,6 +1086,21 @@ fn zoom_control(ui: &mut Ui, ed: &mut Editor, light_canvas: &mut bool) {
         if ui.checkbox(light_canvas, "Light canvas").changed() {
             ui.close();
         }
+        ui.menu_button("Theme", |ui| {
+            for (label, choice) in [
+                ("System", crate::options::ThemeChoice::System),
+                ("Light", crate::options::ThemeChoice::Light),
+                ("Dark", crate::options::ThemeChoice::Dark),
+            ] {
+                if ui
+                    .selectable_label(options.theme == choice, label)
+                    .clicked()
+                {
+                    super::set_theme(ui.ctx(), options, options_dirty, choice);
+                    ui.close();
+                }
+            }
+        });
     });
 }
 
@@ -1214,6 +1127,19 @@ pub(super) fn toolbar(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, ca
                                 tool_control(ui, ed, tool, false, st.reduced_motion);
                             }
                         }
+                        if roomy
+                            && icon_control(
+                                ui,
+                                Icon::Image,
+                                "Place Image (9)",
+                                false,
+                                false,
+                                st.reduced_motion,
+                            )
+                            .clicked()
+                        {
+                            ed.run(Action::PlaceImage);
+                        }
                         let extra = icon_control(
                             ui,
                             Icon::More,
@@ -1228,6 +1154,9 @@ pub(super) fn toolbar(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, ca
                                     tool_menu_item(ui, ed, tool);
                                 }
                             }
+                            if !roomy {
+                                super::menu_item(ui, ed, "Place Image…", Action::PlaceImage);
+                            }
                         });
                         let (r, _) = ui.allocate_exact_size(vec2(1.0, CONTROL_H), Sense::hover());
                         ui.painter().vline(
@@ -1235,7 +1164,13 @@ pub(super) fn toolbar(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, ca
                             r.y_range().shrink(2.0),
                             Stroke::new(1.0, p.separator),
                         );
-                        zoom_control(ui, ed, &mut st.light_canvas);
+                        zoom_control(
+                            ui,
+                            ed,
+                            &mut st.light_canvas,
+                            &mut st.options,
+                            &mut st.options_dirty,
+                        );
                     });
                 });
         });
@@ -1262,7 +1197,13 @@ pub(super) fn preview_controls(
                             player.restart(ctx.input(|i| i.time));
                         }
                     } else {
-                        zoom_control(ui, ed, &mut st.light_canvas);
+                        zoom_control(
+                            ui,
+                            ed,
+                            &mut st.light_canvas,
+                            &mut st.options,
+                            &mut st.options_dirty,
+                        );
                     }
                 });
             });
@@ -1385,50 +1326,6 @@ mod tests {
     }
 
     #[test]
-    fn a_generate_box_keeps_its_prompt_open_until_the_box_is_deleted() {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx);
-        let mut ed = crate::demo::showcase();
-        let mut st = UiState::default();
-        let prompt = || {
-            ctx.memory(|m| {
-                m.areas().visible_last_frame(&egui::LayerId::new(
-                    egui::Order::Foreground,
-                    Id::new("workspace-generate-prompt"),
-                ))
-            })
-        };
-        frame(&mut ed, &mut st, &ctx, 0.0);
-        ed.run(Action::Tool(Tool::Generate));
-        let at = crate::geom::v2(640.0, 400.0);
-        for e in [
-            crate::editor::InputEvent::PointerDown {
-                pos: at,
-                button: crate::editor::Button::Primary,
-                pressure: None,
-                time_ms: 0.0,
-            },
-            crate::editor::InputEvent::PointerUp {
-                pos: at,
-                button: crate::editor::Button::Primary,
-                time_ms: 40.0,
-            },
-        ] {
-            ed.handle(e);
-        }
-        frame(&mut ed, &mut st, &ctx, 0.016);
-        frame(&mut ed, &mut st, &ctx, 0.032);
-        assert!(prompt());
-
-        // Deleting the box closes its prompt.
-        ed.run(Action::Delete);
-        frame(&mut ed, &mut st, &ctx, 0.048);
-        frame(&mut ed, &mut st, &ctx, 0.064);
-        assert!(!prompt());
-        assert!(st.workspace.generate.is_none());
-    }
-
-    #[test]
     fn comments_moved_from_the_navigator_into_the_agent_tab() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
@@ -1440,5 +1337,22 @@ mod tests {
         frame(&mut ed, &mut st, &ctx, 0.0);
         frame(&mut ed, &mut st, &ctx, 0.016);
         assert!(st.workspace.agent_view == AgentView::Comments);
+    }
+
+    #[test]
+    fn theme_actions_update_options_and_mark_dirty() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut ed = crate::demo::showcase();
+        let mut st = UiState::default();
+        ed.run(Action::SetTheme(crate::options::ThemeChoice::Light));
+        frame(&mut ed, &mut st, &ctx, 0.0);
+        assert_eq!(st.options.theme, crate::options::ThemeChoice::Light);
+        assert!(st.options_dirty);
+        st.options_dirty = false;
+        ed.run(Action::ToggleTheme);
+        frame(&mut ed, &mut st, &ctx, 0.016);
+        assert_eq!(st.options.theme, crate::options::ThemeChoice::Dark);
+        assert!(st.options_dirty);
     }
 }

@@ -221,6 +221,7 @@ impl Editor {
             f(&mut probe);
             if let Some(b) = probe.bold {
                 n.text_style.bold = b;
+                n.text_style.font_weight = Some(if b { 700 } else { 400 });
             }
             if let Some(i) = probe.italic {
                 n.text_style.italic = i;
@@ -269,6 +270,71 @@ impl Editor {
         if !editing {
             self.commit();
         }
+    }
+
+    /// Set the CSS `font-family` of text layers (`None` selects the bundled Inter family).
+    pub fn set_font_family(&mut self, ids: &[NodeId], family: Option<String>) {
+        let text_ids: Vec<NodeId> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                matches!(
+                    self.doc.get(*id).map(|n| &n.kind),
+                    Some(NodeKind::Text { .. })
+                )
+            })
+            .collect();
+        if text_ids.is_empty() {
+            return;
+        }
+        self.begin("Change font family");
+        for &id in &text_ids {
+            {
+                let mut tx = self.tx();
+                if let Some(n) = tx.node_mut(id) {
+                    n.text_style.font_family = family.clone();
+                    crate::tokens::unlink(&mut n.tokens, "fontFamily");
+                }
+            }
+            self.fit_text(id);
+        }
+        self.mark_overrides(&text_ids, "font");
+        self.commit();
+    }
+
+    /// Set the CSS `font-weight` of text layers and keep `bold` aligned (`>= 600`).
+    pub fn set_font_weight(&mut self, ids: &[NodeId], weight: u16) {
+        let text_ids: Vec<NodeId> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                matches!(
+                    self.doc.get(*id).map(|n| &n.kind),
+                    Some(NodeKind::Text { .. })
+                )
+            })
+            .collect();
+        if text_ids.is_empty() {
+            return;
+        }
+        self.begin("Change font weight");
+        for &id in &text_ids {
+            {
+                let mut tx = self.tx();
+                if let Some(n) = tx.node_mut(id) {
+                    n.text_style.font_weight = Some(weight);
+                    n.text_style.bold = weight >= 600;
+                    for sp in &mut n.text_style.spans {
+                        sp.bold = None;
+                    }
+                    n.text_style.normalize();
+                    crate::tokens::unlink(&mut n.tokens, "fontWeight");
+                }
+            }
+            self.fit_text(id);
+        }
+        self.mark_overrides(&text_ids, "font");
+        self.commit();
     }
 
     /// The style at the caret / selection start (for toggles and the inspector).

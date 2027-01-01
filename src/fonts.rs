@@ -23,6 +23,7 @@ struct Loaded {
 
 /// System faces in id order (index + FIRST_SYSTEM_FACE). Faces live for the whole process.
 static LOADED: RwLock<Vec<Loaded>> = RwLock::new(Vec::new());
+static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
 
 struct Index {
     db: fontdb::Database,
@@ -121,6 +122,64 @@ pub fn resolve(family: Option<&str>, weight: u16, italic: bool) -> FaceId {
 /// Whether a family renders as itself (Inter, or installed on the system).
 pub fn is_available(name: &str) -> bool {
     name.eq_ignore_ascii_case("inter") || !styles(name).is_empty()
+}
+
+/// Sorted list of font families available to the Typography picker, with Inter first.
+/// Scans system fonts on first call only.
+pub fn installed_families() -> &'static [String] {
+    FAMILIES.get_or_init(|| {
+        let mut names: Vec<String> = {
+            let ix = index().lock().unwrap();
+            ix.db
+                .faces()
+                .filter_map(|f| f.families.first().map(|(n, _)| n.trim()))
+                .filter(|n| {
+                    !n.is_empty() && !n.starts_with('.') && !n.eq_ignore_ascii_case("inter")
+                })
+                .map(str::to_string)
+                .collect()
+        };
+        names.sort_by(|a, b| {
+            a.to_ascii_lowercase()
+                .cmp(&b.to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        });
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        let mut out = Vec::with_capacity(names.len() + 1);
+        out.push("Inter".to_string());
+        out.extend(names);
+        out
+    })
+}
+
+/// Unique weights installed for `name`, sorted ascending. Falls back to Inter's weights when
+/// `name` is not installed.
+pub fn weights(name: &str) -> Vec<u16> {
+    let mut out: Vec<u16> = styles(name).into_iter().map(|(w, _)| w).collect();
+    out.sort_unstable();
+    out.dedup();
+    if out.is_empty() {
+        vec![400, 500, 600, 700]
+    } else {
+        out
+    }
+}
+
+/// Human-readable CSS weight label.
+pub fn weight_label(weight: u16) -> std::borrow::Cow<'static, str> {
+    use std::borrow::Cow;
+    match weight {
+        100 => Cow::Borrowed("Thin"),
+        200 => Cow::Borrowed("Extra Light"),
+        300 => Cow::Borrowed("Light"),
+        400 => Cow::Borrowed("Regular"),
+        500 => Cow::Borrowed("Medium"),
+        600 => Cow::Borrowed("Semi Bold"),
+        700 => Cow::Borrowed("Bold"),
+        800 => Cow::Borrowed("Extra Bold"),
+        900 => Cow::Borrowed("Black"),
+        other => Cow::Owned(format!("{other}")),
+    }
 }
 
 /// The (weight, italic) pairs installed for a family, sorted. Empty when it isn't installed.
@@ -260,5 +319,21 @@ mod tests {
         assert_eq!(resolve(None, 600, false), INTER_SEMIBOLD);
         assert_eq!(resolve(None, 700, true), text::face_id(true, true));
         assert_eq!(family_name(INTER_MEDIUM), "Inter");
+    }
+
+    #[test]
+    fn weights_and_family_list_are_sorted_and_deduped() {
+        assert_eq!(weights("Inter"), vec![400, 500, 600, 700]);
+        assert_eq!(weights("No Such Family 3f9a"), vec![400, 500, 600, 700]);
+        assert_eq!(weight_label(400), "Regular");
+        assert_eq!(weight_label(600), "Semi Bold");
+        assert_eq!(weight_label(450), "450");
+
+        let fams = installed_families();
+        assert_eq!(fams.first().map(String::as_str), Some("Inter"));
+        assert!(!fams.iter().any(|n| n.starts_with('.')));
+        let lower: std::collections::HashSet<String> =
+            fams.iter().map(|n| n.to_ascii_lowercase()).collect();
+        assert_eq!(lower.len(), fams.len());
     }
 }
