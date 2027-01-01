@@ -576,3 +576,475 @@ fn token_changes_reach_picker_linked_layers() {
     );
     h.ed.doc.validate().unwrap();
 }
+
+// ------------------------------------------------------------------ review fixes
+
+use sharpener::editor::shortcuts::Action;
+
+/// One child under a fresh 320 × 200 artboard, written with `html`.
+fn child(h: &mut exec::SessionHost, html: &str) -> (Value, NodeId) {
+    let ab = call(
+        h,
+        "create_artboard",
+        json!({"name": "Box", "styles": {"width": "320px", "height": "200px"}}),
+    );
+    let r = call(
+        h,
+        "write_html",
+        json!({"targetNodeId": ab["id"], "mode": "insert-children", "html": html}),
+    );
+    let id = r["createdNodeIds"][0].clone();
+    let n = num(&id);
+    (id, n)
+}
+
+fn computed(h: &mut exec::SessionHost, id: &Value) -> Value {
+    let cs = call(h, "get_computed_styles", json!({"nodeIds": [id]}));
+    cs.as_object().unwrap().values().next().unwrap().clone()
+}
+
+#[test]
+fn relative_font_sizes_follow_token_changes() {
+    let mut h = host();
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "fontSize", "name": "--text-lg", "value": "1.5em"}]}),
+    );
+    let (id, text) = child(&mut h, r#"<p style="font-size:16px">Hello</p>"#);
+    call(
+        &mut h,
+        "update_styles",
+        json!({"updates": [{"nodeIds": [id], "styles": {"fontSize": "var(--text-lg)"}}]}),
+    );
+    assert_eq!(font_size(&h, text), 24.0);
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--text-lg", "value": "2em"}]}),
+    );
+    // 2em of the 16 px the token was first applied to, still linked.
+    assert_eq!(font_size(&h, text), 32.0);
+    assert!(h.ed.doc.get(text).unwrap().tokens.contains_key("fontSize"));
+}
+
+#[test]
+fn right_and_bottom_tokens_move_the_layer() {
+    let mut h = host();
+    palette(&mut h);
+    let (_, dot) = child(
+        &mut h,
+        r#"<div style="position:absolute; width:40px; height:40px; right: var(--space-2); bottom: var(--space-2)"></div>"#,
+    );
+    let r = h.ed.doc.get(dot).unwrap().rect;
+    assert_eq!((r.x, r.y), (272.0, 152.0));
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--space-2", "value": "16px"}]}),
+    );
+    let r = h.ed.doc.get(dot).unwrap().rect;
+    assert_eq!((r.x, r.y), (264.0, 144.0));
+}
+
+#[test]
+fn alias_expansion_is_bounded() {
+    let mut h = host();
+    let mut tokens = vec![json!({"type": "fontFamily", "name": "--f0", "value": "Inter"})];
+    for i in 1..=22 {
+        let prev = format!("var(--f{})", i - 1);
+        tokens.push(json!({"type": "fontFamily", "name": format!("--f{i}"), "value": format!("{prev}, {prev}")}));
+    }
+    let r = call(&mut h, "create_tokens", json!({ "tokens": tokens }));
+    let results = r["results"].as_array().unwrap();
+    assert_eq!(results[1]["result"], "created");
+    // Each level doubles the value; the first one past the limit is refused, and the ones
+    // built on it then name a missing token.
+    let first = results
+        .iter()
+        .position(|e| e["result"] == "error")
+        .expect("a value past the limit is refused");
+    let msg = results[first]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("too long") || msg.contains("too many times"),
+        "{}",
+        results[first]
+    );
+    assert!(results[first..].iter().all(|e| e["result"] == "error"));
+}
+
+#[test]
+fn a_rejected_replacement_keeps_the_link() {
+    let mut h = host();
+    palette(&mut h);
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "A", "styles": {"width": "100px", "height": "100px", "backgroundColor": "var(--primary)"}}),
+    );
+    let id = num(&ab["id"]);
+    let r = call(
+        &mut h,
+        "update_styles",
+        json!({"updates": [{"nodeIds": [ab["id"]], "styles": {"backgroundColor": "var(--missing)"}}]}),
+    );
+    assert!(r.to_string().contains("backgroundColor"), "{r}");
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--blue-500", "value": "#ef4444"}]}),
+    );
+    assert_eq!(fill(&h, id), hex("#ef4444"));
+}
+
+#[test]
+fn computed_styles_show_links_under_their_computed_names() {
+    let mut h = host();
+    palette(&mut h);
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "spacing", "name": "--space-0", "value": 0}]}),
+    );
+    let (id, _) = child(
+        &mut h,
+        r#"<div style="width:40px; height:40px; background: var(--primary); display:flex; padding: var(--space-0)"></div>"#,
+    );
+    let styles = computed(&mut h, &id);
+    assert_eq!(styles["backgroundColor"], "var(--primary)", "{styles}");
+    assert_eq!(styles["padding"], "var(--space-0)", "{styles}");
+}
+
+#[test]
+fn layers_from_another_project_or_the_library_drop_their_links() {
+    let mut h = host();
+    palette(&mut h);
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "A", "styles": {"width": "100px", "height": "100px", "backgroundColor": "var(--primary)"}}),
+    );
+    let id = num(&ab["id"]);
+    let linked = h.ed.doc.get(id).unwrap().clone();
+
+    // Copy, then paste into a project whose `--primary` means something else.
+    h.ed.selection = vec![id];
+    h.ed.run(Action::Copy);
+    h.session.create(&mut h.ed, "Other").unwrap();
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "color", "name": "--primary", "value": "#000000"}]}),
+    );
+    h.ed.run(Action::Paste);
+    let pasted = h.ed.selection[0];
+    assert!(h.ed.doc.get(pasted).unwrap().tokens.is_empty());
+    assert_eq!(fill(&h, pasted), hex("#3b82f6"));
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--primary", "value": "#ffffff"}]}),
+    );
+    assert_eq!(fill(&h, pasted), hex("#3b82f6"));
+
+    // Library items are shared by every project.
+    let item = sharpener::library::LibItem {
+        id: "x".into(),
+        name: "Card".into(),
+        nodes: vec![linked.clone()],
+        roots: vec![linked.id],
+    };
+    let ids =
+        h.ed.insert_library_item(&item, sharpener::geom::v2(500.0, 500.0));
+    assert!(h.ed.doc.get(ids[0]).unwrap().tokens.is_empty());
+}
+
+#[test]
+fn anchored_layers_follow_size_tokens() {
+    let mut h = host();
+    palette(&mut h);
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "spacing", "name": "--w", "value": "40px"}]}),
+    );
+    let (_, dot) = child(
+        &mut h,
+        r#"<div style="position:absolute; width: var(--w); height:40px; right: var(--space-2); top:0"></div>"#,
+    );
+    assert_eq!(h.ed.doc.get(dot).unwrap().rect.x, 272.0);
+    // Only the size changes: the layer stays 8 px from the right edge.
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--w", "value": "60px"}]}),
+    );
+    assert_eq!(h.ed.doc.get(dot).unwrap().rect.x, 252.0);
+    // Both change at once: the offset uses the new width.
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--w", "value": "80px"}, {"name": "--space-2", "value": "16px"}]}),
+    );
+    let n = h.ed.doc.get(dot).unwrap();
+    assert_eq!((n.rect.x, n.rect.w), (224.0, 80.0));
+    assert!(n.tokens.contains_key("right"));
+}
+
+#[test]
+fn pasting_into_a_duplicated_project_drops_the_links() {
+    let mut h = host();
+    palette(&mut h);
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "A", "styles": {"width": "100px", "height": "100px", "backgroundColor": "var(--primary)"}}),
+    );
+    let id = num(&ab["id"]);
+    call(&mut h, "finish_working_on_nodes", json!({}));
+    h.session.save(&mut h.ed).unwrap();
+    let dir = h.session.project.as_ref().unwrap().dir.clone();
+
+    // Within the project, a copy keeps its link.
+    h.ed.selection = vec![id];
+    h.ed.run(Action::Copy);
+    h.ed.run(Action::Paste);
+    let same = h.ed.selection[0];
+    assert!(
+        h.ed.doc
+            .get(same)
+            .unwrap()
+            .tokens
+            .contains_key("backgroundColor")
+    );
+
+    // The duplicate shares page ids but its tokens can drift apart.
+    let copy = h.session.store.duplicate(&dir).unwrap();
+    h.session.open(&mut h.ed, &copy).unwrap();
+    h.ed.run(Action::Paste);
+    let pasted = h.ed.selection[0];
+    assert!(h.ed.doc.get(pasted).unwrap().tokens.is_empty());
+}
+
+#[test]
+fn closing_a_project_drops_links_on_subsequent_scratch_paste() {
+    let mut h = host();
+    palette(&mut h);
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "A", "styles": {"width": "100px", "height": "100px", "backgroundColor": "var(--primary)"}}),
+    );
+    let id = num(&ab["id"]);
+    call(&mut h, "finish_working_on_nodes", json!({}));
+    h.ed.selection = vec![id];
+    h.ed.run(Action::Copy);
+
+    h.session.close(&mut h.ed).unwrap();
+    h.ed.run(Action::Paste);
+    let pasted = h.ed.selection[0];
+    assert!(h.ed.doc.get(pasted).unwrap().tokens.is_empty());
+    assert_eq!(fill(&h, pasted), hex("#3b82f6"));
+}
+
+#[test]
+fn copies_inside_a_document_outside_a_project_keep_their_links() {
+    let mut a = sharpener::editor::Editor::new(sharpener::model::Document::default());
+    a.tokens
+        .create(
+            sharpener::tokens::TokenType::Color,
+            "--primary",
+            "#3b82f6",
+            "",
+        )
+        .unwrap();
+    let mut n = sharpener::model::Node::new(
+        NodeId(0),
+        NodeKind::Rect,
+        sharpener::geom::Rect::new(0.0, 0.0, 40.0, 40.0),
+    );
+    n.tokens.insert(
+        "backgroundColor".into(),
+        sharpener::tokens::TokenRef {
+            raw: "var(--primary)".into(),
+            applied: "#3b82f6".into(),
+            base: None,
+        },
+    );
+    let id = a.add_node(n, None);
+    a.selection = vec![id];
+    a.run(Action::Duplicate);
+    let dup = a.selection[0];
+    assert_ne!(dup, id);
+    assert!(
+        a.doc
+            .get(dup)
+            .unwrap()
+            .tokens
+            .contains_key("backgroundColor")
+    );
+
+    // Another document doesn't share the id, so a paste there drops the link.
+    a.run(Action::Copy);
+    a.load(sharpener::model::Document::default(), None, None);
+    a.run(Action::Paste);
+    let pasted = a.selection[0];
+    assert!(a.doc.get(pasted).unwrap().tokens.is_empty());
+}
+
+#[test]
+fn system_clipboard_paste_between_projects_drops_foreign_links() {
+    let mut h = host();
+    palette(&mut h);
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "A", "styles": {"width": "100px", "height": "100px", "backgroundColor": "var(--primary)"}}),
+    );
+    let id = num(&ab["id"]);
+    let node = h.ed.doc.get(id).unwrap().clone();
+    let payload = sharpener::io::clipboard::encode(
+        std::slice::from_ref(&node),
+        &[id],
+        &[node.rect],
+        Some(h.ed.active_page_id()),
+        h.ed.project_id.as_deref(),
+    );
+
+    // Same project in another editor (e.g. second tab/window): links survive.
+    let mut same = sharpener::editor::Editor::default();
+    same.project_id = h.ed.project_id.clone();
+    same.clipboard_io = Some(Box::new(sharpener::io::clipboard::Memory {
+        text: Some(payload.clone()),
+        image: None,
+    }));
+    same.paste_from_clipboard();
+    let pasted_same = same.selection[0];
+    assert!(
+        same.doc
+            .get(pasted_same)
+            .unwrap()
+            .tokens
+            .contains_key("backgroundColor")
+    );
+
+    // Different project in another editor: value stays, link drops.
+    let mut other = sharpener::editor::Editor::default();
+    other.project_id = Some("other-project-id".into());
+    other.clipboard_io = Some(Box::new(sharpener::io::clipboard::Memory {
+        text: Some(payload),
+        image: None,
+    }));
+    other.paste_from_clipboard();
+    let pasted_other = other.selection[0];
+    let n = other.doc.get(pasted_other).unwrap();
+    assert!(n.tokens.is_empty());
+    assert_eq!(n.style.fill(), Some(hex("#3b82f6")));
+}
+
+#[test]
+fn anchored_child_follows_parent_width_token() {
+    let mut h = host();
+    palette(&mut h);
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "spacing", "name": "--pw", "value": "320px"}]}),
+    );
+    let ab = call(
+        &mut h,
+        "create_artboard",
+        json!({"name": "Box", "styles": {"width": "var(--pw)", "height": "200px"}}),
+    );
+    let r = call(
+        &mut h,
+        "write_html",
+        json!({
+            "targetNodeId": ab["id"],
+            "mode": "insert-children",
+            "html": r#"<div style="position:absolute; width:40px; height:40px; right: var(--space-2); top:0"></div>"#
+        }),
+    );
+    let dot = num(&r["createdNodeIds"][0]);
+    assert_eq!(h.ed.doc.get(dot).unwrap().rect.x, 272.0);
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--pw", "value": "400px"}]}),
+    );
+    let n = h.ed.doc.get(dot).unwrap();
+    assert_eq!(n.rect.x, 352.0);
+    assert!(n.tokens.contains_key("right"));
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--space-2", "value": "16px"}]}),
+    );
+    assert_eq!(h.ed.doc.get(dot).unwrap().rect.x, 344.0);
+}
+
+#[test]
+fn anchored_text_follows_font_size_token() {
+    let mut h = host();
+    palette(&mut h);
+    call(
+        &mut h,
+        "create_tokens",
+        json!({"tokens": [{"type": "fontSize", "name": "--fs", "value": "16px"}]}),
+    );
+    let (_, text) = child(
+        &mut h,
+        r#"<p style="position:absolute; font-size: var(--fs); right: var(--space-2); top:0">Hello</p>"#,
+    );
+    let before = h.ed.doc.get(text).unwrap().rect;
+    assert!(
+        (before.x + before.w + 8.0 - 320.0).abs() < 1e-6,
+        "{before:?}"
+    );
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--fs", "value": "32px"}]}),
+    );
+    let after = h.ed.doc.get(text).unwrap();
+    assert!(after.rect.w > before.w);
+    assert!(
+        (after.rect.x + after.rect.w + 8.0 - 320.0).abs() < 1e-6,
+        "{:?}",
+        after.rect
+    );
+    assert!(after.tokens.contains_key("right"));
+    call(
+        &mut h,
+        "set_tokens",
+        json!({"tokens": [{"name": "--space-2", "value": "16px"}]}),
+    );
+    let final_rect = h.ed.doc.get(text).unwrap().rect;
+    assert!(
+        (final_rect.x + final_rect.w + 16.0 - 320.0).abs() < 1e-6,
+        "{final_rect:?}"
+    );
+}
+
+#[test]
+fn annotate_does_not_overwrite_unrelated_other_css_keys() {
+    let mut h = host();
+    palette(&mut h);
+    let (id, node_id) = child(
+        &mut h,
+        r#"<div style="width:40px; height:40px; background: var(--primary); border: 0px solid var(--primary)"></div>"#,
+    );
+    let n = h.ed.doc.nodes.get_mut(&node_id).unwrap();
+    n.style.fills.clear();
+    n.style
+        .other_css
+        .push(("backgroundAttachment".into(), "fixed".into()));
+    n.style
+        .other_css
+        .push(("borderCollapse".into(), "collapse".into()));
+    let styles = computed(&mut h, &id);
+    assert_eq!(styles["backgroundAttachment"], "fixed", "{styles}");
+    assert_eq!(styles["borderCollapse"], "collapse", "{styles}");
+    assert_eq!(styles["background"], "var(--primary)", "{styles}");
+    assert_eq!(styles["border"], "0px solid var(--primary)", "{styles}");
+}

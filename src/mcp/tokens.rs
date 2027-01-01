@@ -13,6 +13,7 @@ use crate::history::Tx;
 use crate::model::NodeId;
 use crate::tokens::{self, TokenRef, TokenType, Tokens};
 use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
 
 fn text(v: Value) -> ToolResult {
     Ok(vec![Out::Text(
@@ -184,7 +185,7 @@ pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&
     let tokens = ed.tokens.clone();
     let mut changed = 0;
     for page in 0..ed.pages.len() {
-        let ids: Vec<NodeId> = ed
+        let mut ids: Vec<NodeId> = ed
             .page_doc(page)
             .nodes
             .values()
@@ -194,12 +195,80 @@ pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&
         if ids.is_empty() {
             continue;
         }
+        ids.sort_by_key(|id| id.0);
         let page_id = ed.pages[page].id.clone();
         changed += ed.with_page(page, |ed| {
             let work = |tx: &mut Tx| {
-                ids.iter()
-                    .filter(|id| refresh_node(tx, &page_id, **id, &tokens, renames))
-                    .count()
+                // Snapshot nodes and parent sizes before mutating anything so anchor probes see
+                // the pre-refresh layout regardless of iteration order.
+                let mut orig_nodes = HashMap::with_capacity(ids.len());
+                let mut orig_ctxs = HashMap::with_capacity(ids.len());
+                for &id in &ids {
+                    if let Some(orig) = tx.doc().get(id).cloned() {
+                        let ctx = Parent::of(tx.doc(), &page_id, orig.parent).ctx();
+                        orig_nodes.insert(id, orig);
+                        orig_ctxs.insert(id, ctx);
+                    }
+                }
+                let mut touched = HashSet::new();
+                for &id in &ids {
+                    if let (Some(pre_orig), Some(pre_ctx)) =
+                        (orig_nodes.get(&id), orig_ctxs.get(&id))
+                        && refresh_node(tx, &page_id, id, pre_orig, pre_ctx, &tokens, renames)
+                    {
+                        touched.insert(id);
+                    }
+                }
+                // Pass 2: re-place still-linked anchored layers whose own size (fit_text / hug
+                // relayout) or parent size changed after Pass 1.
+                for &id in &ids {
+                    let (Some(pre), Some(pre_ctx)) = (orig_nodes.get(&id), orig_ctxs.get(&id))
+                    else {
+                        continue;
+                    };
+                    let Some(mut cur) = tx.doc().get(id).cloned() else {
+                        continue;
+                    };
+                    let cur_ctx = Parent::of(tx.doc(), &page_id, cur.parent).ctx();
+                    let size_changed = (cur.rect.w - pre.rect.w).abs() > 1e-9
+                        || (cur.rect.h - pre.rect.h).abs() > 1e-9;
+                    let parent_changed = cur_ctx.parent_size != pre_ctx.parent_size;
+                    if !(size_changed || parent_changed) {
+                        continue;
+                    }
+                    let anchors: Vec<(String, TokenRef)> = cur
+                        .tokens
+                        .iter()
+                        .filter(|(k, _)| is_anchor(k))
+                        .map(|(k, r)| (k.clone(), r.clone()))
+                        .collect();
+                    if anchors.is_empty() {
+                        continue;
+                    }
+                    let prev = cur.clone();
+                    for (k, r) in anchors {
+                        let unchanged_since_pre = pre
+                            .tokens
+                            .get(&k)
+                            .is_some_and(|old| old.applied == r.applied);
+                        if unchanged_since_pre {
+                            let mut probe = pre.clone();
+                            apply_one(&mut probe, &k, &r.applied, r.base, pre_ctx);
+                            probe.tokens = pre.tokens.clone();
+                            if probe != *pre {
+                                cur.tokens.remove(&k);
+                                continue;
+                            }
+                        }
+                        let refs = std::mem::take(&mut cur.tokens);
+                        apply_one(&mut cur, &k, &r.applied, r.base, &cur_ctx);
+                        cur.tokens = refs;
+                    }
+                    if cur != prev && store(tx, id, &prev, cur, false) {
+                        touched.insert(id);
+                    }
+                }
+                touched.len()
             };
             match coalesce {
                 Some(key) => ed.edit_coalescing("Update tokens", key, work),
@@ -210,6 +279,10 @@ pub fn refresh(ed: &mut Editor, renames: &[(String, String)], coalesce: Option<&
     changed
 }
 
+fn is_anchor(prop: &str) -> bool {
+    matches!(prop, "right" | "bottom")
+}
+
 /// Re-resolve one layer's token references. A property that no longer shows the value its
 /// tokens last gave it was changed by hand since; it keeps that value and loses the link.
 /// A reference that no longer resolves (deleted token, no fallback) keeps the last value.
@@ -217,16 +290,25 @@ fn refresh_node(
     tx: &mut Tx,
     page_id: &str,
     id: NodeId,
+    pre_orig: &crate::model::Node,
+    pre_ctx: &css::Context,
     tokens: &Tokens,
     renames: &[(String, String)],
 ) -> bool {
-    let Some(orig) = tx.doc().get(id).cloned() else {
+    let Some(cur_orig) = tx.doc().get(id).cloned() else {
         return false;
     };
-    let ctx = Parent::of(tx.doc(), page_id, orig.parent).ctx();
-    let mut n = orig.clone();
+    let ctx = Parent::of(tx.doc(), page_id, cur_orig.parent).ctx();
+    let mut n = cur_orig.clone();
     let mut text_metrics = false;
-    for (k, r) in orig.tokens.iter() {
+    // `right` / `bottom` place the layer from its size, so they go after the properties that
+    // can change the size, and re-place it whenever the size changed.
+    let order = cur_orig
+        .tokens
+        .iter()
+        .filter(|(k, _)| !is_anchor(k))
+        .chain(cur_orig.tokens.iter().filter(|(k, _)| is_anchor(k)));
+    for (k, r) in order {
         let raw = renames.iter().fold(r.raw.clone(), |s, (old, new)| {
             tokens::rename_refs(&s, old, new)
         });
@@ -234,26 +316,78 @@ fn refresh_node(
             n.tokens.remove(k);
             continue;
         };
-        if new == r.applied {
+        let resized =
+            (n.rect.w - cur_orig.rect.w).abs() > 1e-9 || (n.rect.h - cur_orig.rect.h).abs() > 1e-9;
+        if new == r.applied && !(is_anchor(k) && resized) {
             if raw != r.raw {
                 n.tokens.get_mut(k).unwrap().raw = raw;
             }
             continue;
         }
-        let mut probe = n.clone();
-        css::apply(&mut probe, &[(k.clone(), r.applied.clone())], &ctx);
-        probe.tokens = n.tokens.clone();
-        if probe != n {
+        // Re-applying the value the token last gave must leave the layer as it is; if not, the
+        // property was changed by hand since. An anchor is checked against the layer and parent
+        // as they were before this refresh, since a new size moves it.
+        let (before, probe_ctx) = if is_anchor(k) {
+            (pre_orig, pre_ctx)
+        } else {
+            (&n, &ctx)
+        };
+        let mut probe = before.clone();
+        apply_one(&mut probe, k, &r.applied, r.base, probe_ctx);
+        probe.tokens = before.tokens.clone();
+        if probe != *before {
             n.tokens.remove(k);
             continue;
         }
         text_metrics |= is_text_metric(k);
+        // A size that becomes relative now is relative to the current size from here on.
+        let base = r.base.or_else(|| {
+            (k == "fontSize" && tokens::is_relative_size(&new))
+                .then(|| n.kind.font_size())
+                .flatten()
+        });
         let refs = std::mem::take(&mut n.tokens);
-        css::apply(&mut n, &[(k.clone(), new.clone())], &ctx);
+        apply_one(&mut n, k, &new, base, &ctx);
         n.tokens = refs;
-        n.tokens.insert(k.clone(), TokenRef { raw, applied: new });
+        n.tokens.insert(
+            k.clone(),
+            TokenRef {
+                raw,
+                applied: new,
+                base,
+            },
+        );
     }
-    store(tx, id, &orig, n, text_metrics)
+    store(tx, id, &cur_orig, n, text_metrics)
+}
+
+/// Apply one resolved property to `n` the way `update_styles` does: an `em` font size
+/// resolves against `base` when the link has one, and `right` / `bottom` place the layer
+/// inside its parent.
+fn apply_one(
+    n: &mut crate::model::Node,
+    prop: &str,
+    value: &str,
+    base: Option<f64>,
+    ctx: &css::Context,
+) {
+    use crate::model::NodeKind as K;
+    if prop == "fontSize"
+        && let Some(b) = base
+        && tokens::is_relative_size(value)
+        && let K::Text { font_size, .. } | K::Sticky { font_size, .. } = &mut n.kind
+    {
+        *font_size = b;
+    }
+    let a = css::apply(n, &[(prop.to_string(), value.to_string())], ctx);
+    if let Some((pw, ph)) = ctx.parent_size {
+        if let Some(r) = a.right {
+            n.rect.x = pw - n.rect.w - r;
+        }
+        if let Some(b) = a.bottom {
+            n.rect.y = ph - n.rect.h - b;
+        }
+    }
 }
 
 fn is_text_metric(prop: &str) -> bool {
@@ -392,11 +526,30 @@ pub fn unlink(ed: &mut Editor, ids: &[NodeId], prop: &str) -> usize {
     ids.len()
 }
 
-/// `get_computed_styles` shows `var(...)` for token-bound properties.
+/// `get_computed_styles` shows `var(...)` for token-bound properties. A link saved under a
+/// shorthand or alias that the read returns as one longhand (`background` or `fill` as
+/// `backgroundColor`) shows on that name. Any other link the read doesn't return, such as
+/// `padding: 0` or a `border` shorthand, is added under its own name.
 pub fn annotate(n: &crate::model::Node, styles: &mut Map<String, Value>) {
+    let other = |s: &str| n.style.other_css.iter().any(|(ok, _)| ok == s);
     for (k, r) in &n.tokens {
-        if styles.contains_key(k) {
-            styles.insert(k.clone(), json!(r.raw));
-        }
+        let k = if k == "fill" {
+            "backgroundColor"
+        } else {
+            k.as_str()
+        };
+        let key = if styles.contains_key(k) {
+            k.to_string()
+        } else {
+            let covered: Vec<&String> = styles
+                .keys()
+                .filter(|s| !other(s) && tokens::covers(k, s))
+                .collect();
+            match covered.as_slice() {
+                [one] => (*one).clone(),
+                _ => k.to_string(),
+            }
+        };
+        styles.insert(key, json!(r.raw));
     }
 }

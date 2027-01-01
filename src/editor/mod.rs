@@ -279,6 +279,9 @@ pub struct Editor {
     clipboard_roots: Vec<NodeId>,
     /// Page the clipboard was copied from; pasting elsewhere keeps positions.
     clipboard_page: Option<String>,
+    /// Project the clipboard was copied from (`project_id`); token links survive a paste only
+    /// back into it.
+    clipboard_project: Option<String>,
     /// World rects of the clipboard roots at copy time.
     clipboard_world: Vec<Rect>,
     gesture: Gesture,
@@ -302,6 +305,10 @@ pub struct Editor {
     pub meta_dirty: bool,
     /// The project's design tokens (saved in the manifest; changes set `meta_dirty`).
     pub tokens: crate::tokens::Tokens,
+    /// The open project's id (`Manifest::id`). A duplicated project gets a new one even though
+    /// its page ids are copied. A document opened outside a project gets a random id, so copies
+    /// inside it keep their token links and copies into another document don't.
+    pub project_id: Option<String>,
     /// The project's comment threads (saved in the manifest; changes set `meta_dirty`).
     pub comments: crate::comments::Comments,
     /// Who comments from this app: set from [`crate::comments::local_author`] by the app.
@@ -347,6 +354,10 @@ impl Default for Editor {
 }
 
 impl Editor {
+    pub fn scratch_project_id() -> String {
+        format!("scratch-{:016x}", fastrand::u64(..))
+    }
+
     pub fn new(doc: Document) -> Editor {
         let name = match doc.name.as_str() {
             "" | "Untitled" => "Page 1".to_string(),
@@ -377,6 +388,7 @@ impl Editor {
             clipboard: Vec::new(),
             clipboard_roots: Vec::new(),
             clipboard_page: None,
+            clipboard_project: None,
             clipboard_world: Vec::new(),
             gesture: Gesture::None,
             rec: None,
@@ -390,6 +402,7 @@ impl Editor {
             active_page: 0,
             meta_dirty: false,
             tokens: crate::tokens::Tokens::default(),
+            project_id: Some(Self::scratch_project_id()),
             comments: crate::comments::Comments::default(),
             me: crate::comments::Author::person("me", "Me"),
             delivery: crate::comments::Delivery::default(),
@@ -536,6 +549,7 @@ impl Editor {
             clipboard: std::mem::take(&mut self.clipboard),
             clipboard_roots: std::mem::take(&mut self.clipboard_roots),
             clipboard_page: self.clipboard_page.take(),
+            clipboard_project: self.clipboard_project.take(),
             clipboard_world: std::mem::take(&mut self.clipboard_world),
             sketch: self.sketch,
             arrow_route: self.arrow_route,
@@ -2047,6 +2061,7 @@ impl Editor {
                     self.clipboard.clone(),
                     self.clipboard_roots.clone(),
                     self.clipboard_page.clone(),
+                    self.clipboard_project.clone(),
                     self.clipboard_world.clone(),
                 );
                 self.copy_internal();
@@ -2055,6 +2070,7 @@ impl Editor {
                     self.clipboard,
                     self.clipboard_roots,
                     self.clipboard_page,
+                    self.clipboard_project,
                     self.clipboard_world,
                 ) = saved;
             }
@@ -2261,6 +2277,7 @@ impl Editor {
                 &self.clipboard_roots,
                 &self.clipboard_world,
                 self.clipboard_page.as_deref(),
+                self.clipboard_project.as_deref(),
             );
             io.write_text(&text);
             self.clipboard_written = Some(text);
@@ -2280,9 +2297,10 @@ impl Editor {
                     Content::Layers(p) => {
                         let same = p.page.as_deref() == Some(self.active_page_id());
                         let d = if same { PASTE_OFFSET } else { 0.0 };
+                        let nodes = self.links_for_this_project(&p.nodes, p.project.as_deref());
                         let ids = self.insert_subtrees(
                             "Paste",
-                            &p.nodes,
+                            &nodes,
                             &p.roots,
                             &p.world,
                             v2(d, d),
@@ -2369,6 +2387,7 @@ impl Editor {
             .collect();
         self.clipboard_roots = roots;
         self.clipboard_page = Some(self.active_page_id().to_string());
+        self.clipboard_project = self.project_id.clone();
         self.status = format!("Copied {} layer(s)", self.clipboard_roots.len());
     }
 
@@ -2376,7 +2395,7 @@ impl Editor {
         if self.clipboard_roots.is_empty() {
             return;
         }
-        let nodes = self.clipboard.clone();
+        let nodes = self.links_for_this_project(&self.clipboard, self.clipboard_project.as_deref());
         let roots = self.clipboard_roots.clone();
         let same_page = self.clipboard_page.as_deref() == Some(self.active_page_id());
         let world = self.clipboard_world.clone();
@@ -2401,7 +2420,26 @@ impl Editor {
         })
     }
 
-    /// Insert a library item centered at world point `at`.
+    /// Copies of `nodes` copied from the project `source`. Token links name the tokens of the
+    /// project they were made in, so layers from another project (a duplicate included) keep
+    /// their values but lose the links; otherwise a later edit to an unrelated token of the
+    /// same name here would restyle them.
+    fn links_for_this_project(&self, nodes: &[Node], source: Option<&str>) -> Vec<Node> {
+        let own = source.is_some() && source == self.project_id.as_deref();
+        nodes
+            .iter()
+            .cloned()
+            .map(|mut n| {
+                if !own {
+                    n.tokens.clear();
+                }
+                n
+            })
+            .collect()
+    }
+
+    /// Insert a library item centered at world point `at`. The library is shared by every
+    /// project, so the copies don't keep token links.
     pub fn insert_library_item(&mut self, item: &crate::library::LibItem, at: V2) -> Vec<NodeId> {
         let b = item.bounds().unwrap_or_default();
         let world: Vec<Rect> = item
@@ -2410,9 +2448,10 @@ impl Editor {
             .filter_map(|r| item.nodes.iter().find(|n| n.id == *r).map(|n| n.rect))
             .collect();
         let offset = (at - b.center()).round();
+        let nodes = self.links_for_this_project(&item.nodes, None);
         let ids = self.insert_subtrees(
             &format!("Insert {}", item.name),
-            &item.nodes,
+            &nodes,
             &item.roots,
             &world,
             offset,
