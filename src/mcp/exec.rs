@@ -444,6 +444,7 @@ fn rename_pages(ed: &mut Editor, a: &Args) -> ToolResult {
         let u = Args(u.as_object().ok_or("each update must be an object")?);
         let i = find_page(ed, u.req_str("pageId")?)?;
         ed.rename_page(i, u.req_str("name")?);
+        ed.seal_page_history(i);
         done.push(json!({"pageId": ed.pages[i].id, "name": ed.pages[i].name}));
     }
     text(json!({"renamed": done}))

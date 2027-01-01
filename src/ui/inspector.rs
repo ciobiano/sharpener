@@ -1089,10 +1089,12 @@ fn page_section(ui: &mut Ui, ed: &mut Editor, light_canvas: bool) {
     ui.label(title_text("Page"));
     row(ui, "Name", |ui| {
         let mut name = ed.page_name().to_string();
-        if ui.text_edit_singleline(&mut name).changed() {
+        let r = ui.text_edit_singleline(&mut name);
+        if r.changed() {
             let i = ed.active_page;
             ed.rename_page(i, &name);
         }
+        seal_on_release(ed, &r);
     });
     row(ui, "Color", |ui| {
         let (shown, _) = crate::render::scene::canvas_colors(ed.doc.background, light_canvas);

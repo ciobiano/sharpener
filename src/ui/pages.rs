@@ -192,6 +192,7 @@ fn page_row(
             let (_, name) = st.pages.renaming.take().unwrap();
             if confirmed {
                 ed.rename_page(i, &name);
+                ed.seal_page_history(i);
             }
         }
         return None;
