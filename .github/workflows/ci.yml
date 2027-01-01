@@ -14,7 +14,79 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Whitespace
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
+          git diff --check FETCH_HEAD HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  app-linux:
+    name: App (Linux x86_64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      # Fail GPU tests instead of skipping them when no adapter is found.
+      SHARPENER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-linux-x86_64
+      - name: Install runtime tools
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers poppler-utils
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-linux
+          path: docs/screenshots/
+          retention-days: 7
+
+  app-windows:
+    name: App (Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      # Fail GPU tests instead of skipping them when no adapter is found.
+      SHARPENER_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-windows-x64
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-windows
+          path: docs/screenshots/
+          retention-days: 7
+
+  app-macos:
     name: App (macOS)
     runs-on: macos-15
     timeout-minutes: 60
@@ -26,25 +98,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-macos
       - name: Install pdftoppm
         run: brew install poppler
-      - name: Whitespace
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
-          git diff --check FETCH_HEAD HEAD
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
+          name: screenshots-macos
           path: docs/screenshots/
           retention-days: 7
 
@@ -69,7 +135,7 @@ jobs:
   package:
     name: Package macOS test installer
     if: github.ref == 'refs/heads/main'
-    needs: [app, site]
+    needs: [checks, app-linux, app-windows, app-macos, site]
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -94,9 +160,18 @@ jobs:
           # Agents set up for 1.0.0 run the bridge by its old name.
           test "$(readlink "$app/Contents/MacOS/sketch-rs-mcp")" = sharpener-mcp
           codesign --verify --deep --strict "$app"
+      - name: Smoke test packaged app
+        env:
+          SHARPENER_REQUIRE_GPU: "1"
+        run: |
+          app=target/universal-apple-darwin/release/Sharpener.app
+          scripts/smoke-test.sh "$app/Contents/MacOS/sharpener" "$app/Contents/MacOS/sharpener-mcp" smoke-out macos
       - uses: actions/upload-artifact@v4
         with:
           name: Sharpener-macOS-local-test
-          path: target/universal-apple-darwin/release/Sharpener.dmg
+          path: |
+            target/universal-apple-darwin/release/Sharpener.dmg
+            smoke-out/screenshot-demo-macos.png
+            smoke-out/screenshot-home-macos.png
           if-no-files-found: error
           retention-days: 14
