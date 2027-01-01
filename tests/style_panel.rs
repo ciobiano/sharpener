@@ -669,3 +669,300 @@ fn mixed_side_border_widths_show_mixed() {
         );
     }
 }
+
+fn render_sized(
+    ed: Editor,
+    width: f32,
+    height: f32,
+    margin: f32,
+    light: bool,
+) -> (Panel, egui::FullOutput) {
+    let ctx = egui::Context::default();
+    sharpener::ui::setup_style(&ctx);
+    ctx.set_theme(if light {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
+    });
+    ctx.all_styles_mut(|s| s.animation_time = 0.0);
+    let mut panel = Panel {
+        ctx,
+        ed,
+        st: UiState::default(),
+        t: 0.0,
+        uploads: vec![],
+    };
+    let run = |panel: &mut Panel| {
+        panel.t += 0.05;
+        let raw = egui::RawInput {
+            screen_rect: Some(ERect::from_min_size(Pos2::ZERO, vec2(width, height))),
+            time: Some(panel.t),
+            events: vec![],
+            ..Default::default()
+        };
+        let (ed, st) = (&mut panel.ed, &mut panel.st);
+        let mut out = panel.ctx.run_ui(raw, |ui| {
+            let bg = sharpener::theme::pal(ui).inspector;
+            ui.painter().rect_filled(ui.max_rect(), 0.0, bg);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::same(margin as i8))
+                .show(ui, |ui| {
+                    inspector::panel(ui, ed, st);
+                });
+        });
+        for (id, deltas) in out.textures_delta.set.drain() {
+            panel.uploads.extend(deltas.into_iter().map(|d| (id, d)));
+        }
+        out.textures_delta.clear();
+        out
+    };
+    let _ = run(&mut panel);
+    let out = run(&mut panel);
+    (panel, out)
+}
+
+fn assert_no_horizontal_overflow(out: &egui::FullOutput, width: f32, label: &str) {
+    fn walk(shape: &egui::epaint::Shape, clip: ERect, width: f32, label: &str) {
+        if let egui::epaint::Shape::Vec(v) = shape {
+            for s in v {
+                walk(s, clip, width, label);
+            }
+            return;
+        }
+        let b = shape.visual_bounding_rect().intersect(clip);
+        if b.is_positive() {
+            assert!(
+                b.right() <= width + 1.0 && b.left() >= -1.0,
+                "{label}: shape bounds {b:?} overflow 0..={width}"
+            );
+        }
+    }
+    for c in &out.shapes {
+        walk(&c.shape, c.clip_rect, width, label);
+    }
+}
+
+fn horizontal_rules(out: &egui::FullOutput) -> Vec<f32> {
+    fn walk(shape: &egui::epaint::Shape, ys: &mut Vec<f32>) {
+        match shape {
+            egui::epaint::Shape::LineSegment { points, .. }
+                if (points[0].y - points[1].y).abs() < 0.5
+                    && (points[1].x - points[0].x).abs() > 80.0 =>
+            {
+                ys.push(points[0].y);
+            }
+            egui::epaint::Shape::Vec(v) => v.iter().for_each(|s| walk(s, ys)),
+            _ => {}
+        }
+    }
+    let mut ys = vec![];
+    for c in &out.shapes {
+        walk(&c.shape, &mut ys);
+    }
+    ys
+}
+
+fn rich_frame() -> Editor {
+    use sharpener::model::{Filter, Guide};
+    let mut n = Node::new(
+        NodeId(0),
+        NodeKind::Frame { clip: false },
+        Rect::new(0.0, 0.0, 240.0, 160.0),
+    );
+    n.style.fills = vec![
+        Paint::solid(Color::rgb(0x2b, 0x7f, 0xff)),
+        Paint::solid(Color::rgba(0xff, 0xff, 0xff, 128)),
+    ];
+    n.style.stroke = Some(Color::rgb(0x20, 0x20, 0x20));
+    n.style.stroke_sides = Some([1.0, 2.0, 3.0, 4.0]);
+    n.style.stroke_side_colors = Some([
+        Color::rgb(0xe5, 0x48, 0x4d),
+        Color::rgb(0x2b, 0x9a, 0x66),
+        Color::rgb(0x25, 0x63, 0xeb),
+        Color::rgb(0xe8, 0x6a, 0x10),
+    ]);
+    n.style.radii = Some([4.0, 8.0, 12.0, 16.0]);
+    n.style.shadows = vec![Shadow {
+        y: 4.0,
+        blur: 12.0,
+        ..Shadow::default()
+    }];
+    n.style.filters = vec![Filter::default()];
+    n.style.guides = vec![Guide::default()];
+    n.layout = Some(AutoLayout {
+        padding: [8.0, 12.0, 16.0, 20.0],
+        wrap: true,
+        ..AutoLayout::default()
+    });
+    doc_with(vec![n]).0
+}
+
+fn linked_text_editor() -> Editor {
+    use sharpener::tokens::{TokenRef, TokenType};
+    let mut n = text_node();
+    n.style.fills = vec![Paint::solid(Color::rgb(0x2b, 0x7f, 0xff))];
+    n.tokens.insert(
+        "color".into(),
+        TokenRef {
+            raw: "var(--accent)".into(),
+            applied: "#2b7fff".into(),
+            base: None,
+        },
+    );
+    n.tokens.insert(
+        "fontSize".into(),
+        TokenRef {
+            raw: "var(--size-lg)".into(),
+            applied: "24px".into(),
+            base: None,
+        },
+    );
+    let mut ed = doc_with(vec![n]).0;
+    let _ = ed
+        .tokens
+        .create(TokenType::Color, "--accent", "#2b7fff", "");
+    let _ = ed
+        .tokens
+        .create(TokenType::FontSize, "--size-lg", "24px", "");
+    ed
+}
+
+fn capture_sized(
+    g: &sharpener::render::gpu::Headless,
+    panel: &Panel,
+    out: egui::FullOutput,
+    width: f32,
+    height: f32,
+) -> image::RgbaImage {
+    let ppp = out.pixels_per_point;
+    let size = [(width * ppp) as u32, (height * ppp) as u32];
+    let mut r = egui_wgpu::Renderer::new(
+        &g.device,
+        sharpener::render::gpu::OFFSCREEN_FORMAT,
+        egui_wgpu::RendererOptions::default(),
+    );
+    for (id, d) in &panel.uploads {
+        r.update_texture(&g.device, &g.queue, *id, d);
+    }
+    let prims = panel.ctx.tessellate(out.shapes, ppp);
+    let sd = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: size,
+        pixels_per_point: ppp,
+    };
+    let tex = g.target(size);
+    let view = tex.create_view(&Default::default());
+    let mut enc = g.device.create_command_encoder(&Default::default());
+    let extra = r.update_buffers(&g.device, &g.queue, &mut enc, &prims, &sd);
+    {
+        let mut pass = enc
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("panel-sized"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        r.render(&mut pass, &prims, &sd);
+    }
+    g.queue.submit(extra.into_iter().chain([enc.finish()]));
+    g.read(&tex)
+}
+
+#[test]
+fn empty_selection_panel_aligns_rows_and_separates_tokens_from_export() {
+    for (label, width) in [("wide", 312.0), ("compact", 232.0)] {
+        let (_, out) = render_sized(Editor::default(), width, 900.0, 8.0, false);
+        assert_no_horizontal_overflow(&out, width, label);
+        let tokens_y = texts(&out, "Tokens")[0].y;
+        let export_y = texts(&out, "Export")[0].y;
+        let rules = horizontal_rules(&out);
+        assert!(
+            rules.iter().any(|&y| y > tokens_y && y < export_y),
+            "{label}: missing separator between Tokens ({tokens_y}) and Export ({export_y}): {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn selected_panel_has_no_overflow_at_compact_and_wide_widths() {
+    for (label, width) in [("wide", 312.0), ("compact", 232.0)] {
+        let (_, frame_out) = render_sized(rich_frame(), width, 2100.0, 8.0, false);
+        assert_no_horizontal_overflow(&frame_out, width, &format!("frame-{label}"));
+        let (_, text_out) = render_sized(linked_text_editor(), width, 1200.0, 8.0, false);
+        assert_no_horizontal_overflow(&text_out, width, &format!("text-{label}"));
+    }
+}
+
+#[test]
+fn capture_after_style_panels() {
+    let Some(g) = gpu() else { return };
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(".artifacts/page-icon-style-panel/after");
+    std::fs::create_dir_all(&dir).unwrap();
+    struct CaptureSpec {
+        name: &'static str,
+        build: fn() -> Editor,
+        width: f32,
+        height: f32,
+        light: bool,
+    }
+    let specs = [
+        CaptureSpec {
+            name: "empty-panel-dark.png",
+            build: Editor::default,
+            width: 312.0,
+            height: 780.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "empty-panel-light.png",
+            build: Editor::default,
+            width: 312.0,
+            height: 780.0,
+            light: true,
+        },
+        CaptureSpec {
+            name: "style-panel-dark.png",
+            build: showcase,
+            width: 312.0,
+            height: 1680.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "style-panel-light.png",
+            build: showcase,
+            width: 312.0,
+            height: 1680.0,
+            light: true,
+        },
+        CaptureSpec {
+            name: "style-panel-compact-dark.png",
+            build: rich_frame,
+            width: 232.0,
+            height: 2050.0,
+            light: false,
+        },
+        CaptureSpec {
+            name: "text-linked-dark.png",
+            build: linked_text_editor,
+            width: 312.0,
+            height: 1050.0,
+            light: false,
+        },
+    ];
+    for spec in specs {
+        let (panel, out) = render_sized((spec.build)(), spec.width, spec.height, 8.0, spec.light);
+        let img = capture_sized(g, &panel, out, spec.width, spec.height);
+        img.save(dir.join(spec.name)).unwrap();
+    }
+}

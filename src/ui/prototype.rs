@@ -1,9 +1,10 @@
+use super::inspector;
 use crate::editor::{Editor, hit};
 use crate::geom::{Camera, V2, v2};
 use crate::model::document::Document;
 use crate::model::prototype::{LayerOverride, Pose, Prototype, State, Transition};
 use crate::model::{NodeId, NodeKind};
-use egui::{ComboBox, DragValue, Ui};
+use egui::Ui;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -251,7 +252,7 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
     flow.start = flow.start.min(flow.states.len() - 1);
     egui::CollapsingHeader::new("Prototype").show(ui, |ui| {
         if existing.is_none() {
-            if ui.button("Create prototype").clicked() {
+            if inspector::action_button(ui, "Create prototype", ui.available_width()).clicked() {
                 save(ed, frame, flow);
             }
             return;
@@ -260,12 +261,21 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
             && ui
                 .checkbox(&mut flow.flow_start, "Start playback here")
                 .changed();
-        ui.label("Start state");
-        changed |= pick_state(ui, "prototype-start", &flow.states, &mut flow.start, None);
-        ui.horizontal(|ui| {
-            ui.label("Edit state");
-            pick_state(ui, "prototype-edit", &flow.states, state_index, None);
-            if ui.button("+").on_hover_text("Add state").clicked() {
+        inspector::row(ui, "Start", |ui| {
+            let w = ui.available_width();
+            changed |= pick_state(
+                ui,
+                "prototype-start",
+                &flow.states,
+                &mut flow.start,
+                None,
+                w,
+            );
+        });
+        inspector::row(ui, "Edit", |ui| {
+            let w = inspector::row_main_w(ui, 1);
+            pick_state(ui, "prototype-edit", &flow.states, state_index, None, w);
+            if inspector::add_remove(ui, true, "Add state") {
                 flow.states.push(State {
                     name: format!("State {}", flow.states.len() + 1),
                     ..State::default()
@@ -276,41 +286,85 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
         });
         let index = *state_index;
         let mut name = flow.states[index].name.clone();
-        if ui.text_edit_singleline(&mut name).changed() {
-            flow.states[index].name = name;
-            changed = true;
-        }
+        inspector::row(ui, "Name", |ui| {
+            let w = ui.available_width();
+            if inspector::text_input(
+                ui,
+                ("prototype-state-name", index),
+                &mut name,
+                "State name",
+                w,
+                false,
+                egui::Align::Min,
+            )
+            .changed()
+            {
+                flow.states[index].name = name;
+                changed = true;
+            }
+        });
         if selected != frame {
             let node = &ed.doc.nodes[&selected];
+            let (base_rect, base_opacity, base_radius) =
+                (node.rect, node.style.opacity, node.style.corner_radius);
             let previous = flow.states[index]
                 .layers
                 .get(&selected)
                 .copied()
                 .unwrap_or_default();
             let mut layer = previous;
-            ui.label("Layer overrides");
-            egui::Grid::new("prototype-overrides")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    number(ui, "X", &mut layer.x, node.rect.x, -1e6..=1e6);
-                    number(ui, "Y", &mut layer.y, node.rect.y, -1e6..=1e6);
-                    number(ui, "Width", &mut layer.width, node.rect.w, 0.0..=1e6);
-                    number(ui, "Height", &mut layer.height, node.rect.h, 0.0..=1e6);
-                    number(
-                        ui,
-                        "Opacity",
-                        &mut layer.opacity,
-                        node.style.opacity,
-                        0.0..=1.0,
-                    );
-                    number(
-                        ui,
-                        "Radius",
-                        &mut layer.radius,
-                        node.style.corner_radius,
-                        0.0..=1e6,
-                    );
-                });
+            inspector::caption(ui, "Layer overrides");
+            inspector::grid_row(ui, |ui| {
+                let [w1, w2] = inspector::split_cols::<2>(ui.available_width());
+                override_field(ui, ed, "X", &mut layer.x, base_rect.x, 1.0, -1e6..=1e6, w1);
+                override_field(ui, ed, "Y", &mut layer.y, base_rect.y, 1.0, -1e6..=1e6, w2);
+            });
+            inspector::grid_row(ui, |ui| {
+                let [w1, w2] = inspector::split_cols::<2>(ui.available_width());
+                override_field(
+                    ui,
+                    ed,
+                    "W",
+                    &mut layer.width,
+                    base_rect.w,
+                    1.0,
+                    0.0..=1e6,
+                    w1,
+                );
+                override_field(
+                    ui,
+                    ed,
+                    "H",
+                    &mut layer.height,
+                    base_rect.h,
+                    1.0,
+                    0.0..=1e6,
+                    w2,
+                );
+            });
+            inspector::grid_row(ui, |ui| {
+                let [w1, w2] = inspector::split_cols::<2>(ui.available_width());
+                override_field(
+                    ui,
+                    ed,
+                    "Opacity",
+                    &mut layer.opacity,
+                    base_opacity,
+                    0.01,
+                    0.0..=1.0,
+                    w1,
+                );
+                override_field(
+                    ui,
+                    ed,
+                    "Radius",
+                    &mut layer.radius,
+                    base_radius,
+                    0.5,
+                    0.0..=1e6,
+                    w2,
+                );
+            });
             if layer != previous {
                 if layer == LayerOverride::default() {
                     flow.states[index].layers.remove(&selected);
@@ -320,24 +374,34 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
                 changed = true;
             }
         }
-        ui.label("On click");
         let previous_link = flow.states[index].links.get(&selected).copied();
         let mut link = previous_link;
-        ComboBox::from_id_salt("prototype-frame-target")
-            .selected_text(
-                link.and_then(|id| ed.doc.get(id))
-                    .map_or("Navigate to frame…", |node| node.name.as_str()),
-            )
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut link, None, "None");
-                for &id in &ed.doc.root {
-                    if id != frame
-                        && let Some(node) = ed.doc.get(id).filter(|node| node.is_frame())
-                    {
-                        ui.selectable_value(&mut link, Some(id), &node.name);
+        inspector::row(ui, "On click", |ui| {
+            let w = ui.available_width();
+            let selected_label = link
+                .and_then(|id| ed.doc.get(id))
+                .map_or("Navigate to frame…", |node| node.name.as_str());
+            let popup_id = ui.id().with("prototype-frame-target-popup");
+            let resp = inspector::dropdown_button(ui, popup_id, selected_label, link.is_none(), w);
+            egui::Popup::menu(&resp)
+                .id(popup_id)
+                .width(w.max(140.0))
+                .show(|ui| {
+                    if ui.selectable_value(&mut link, None, "None").clicked() {
+                        ui.close();
                     }
-                }
-            });
+                    for &id in &ed.doc.root {
+                        if id != frame
+                            && let Some(node) = ed.doc.get(id).filter(|node| node.is_frame())
+                            && ui
+                                .selectable_value(&mut link, Some(id), &node.name)
+                                .clicked()
+                        {
+                            ui.close();
+                        }
+                    }
+                });
+        });
         if link != previous_link {
             if let Some(target) = link {
                 flow.states[index].links.insert(selected, target);
@@ -355,18 +419,33 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
         }
         let previous = flow.states[index].clicks.get(&selected).copied();
         let mut target = previous.map_or(flow.states.len(), |a| a.target);
-        pick_state(
-            ui,
-            "prototype-target",
-            &flow.states,
-            &mut target,
-            Some(index),
-        );
+        inspector::row(ui, "State", |ui| {
+            let w = ui.available_width();
+            pick_state(
+                ui,
+                "prototype-target",
+                &flow.states,
+                &mut target,
+                Some(index),
+                w,
+            );
+        });
         let action = if target < flow.states.len() && target != index {
             let mut duration = previous.map_or(220, |a| a.duration_ms);
-            ui.horizontal(|ui| {
-                ui.label("Morph");
-                ui.add(DragValue::new(&mut duration).range(0..=5000).suffix(" ms"));
+            inspector::row(ui, "Morph", |ui| {
+                let w = ui.available_width();
+                if let Some(v) = inspector::num_input(
+                    ui,
+                    ed,
+                    "",
+                    " ms",
+                    f64::from(duration),
+                    5.0,
+                    0.0..=5000.0,
+                    w,
+                ) {
+                    duration = v.round() as u32;
+                }
             });
             Some(Transition {
                 target,
@@ -395,49 +474,46 @@ fn pick_state(
     states: &[State],
     index: &mut usize,
     exclude: Option<usize>,
+    width: f32,
 ) -> bool {
     let before = *index;
-    ComboBox::from_id_salt(id)
-        .selected_text(states.get(*index).map_or("None", |s| s.name.as_str()))
-        .width(96.0)
-        .show_ui(ui, |ui| {
-            if exclude.is_some() {
-                ui.selectable_value(index, states.len(), "None");
-            }
-            for (i, state) in states.iter().enumerate() {
-                if exclude != Some(i) {
-                    ui.selectable_value(index, i, &state.name);
+    ui.push_id(id, |ui| {
+        let popup_id = ui.id().with("popup");
+        let label = states.get(*index).map_or("None", |s| s.name.as_str());
+        let resp =
+            inspector::dropdown_button(ui, popup_id, label, states.get(*index).is_none(), width);
+        egui::Popup::menu(&resp)
+            .id(popup_id)
+            .width(width.max(120.0))
+            .show(|ui| {
+                if exclude.is_some() && ui.selectable_value(index, states.len(), "None").clicked() {
+                    ui.close();
                 }
-            }
-        });
+                for (i, state) in states.iter().enumerate() {
+                    if exclude != Some(i) && ui.selectable_value(index, i, &state.name).clicked() {
+                        ui.close();
+                    }
+                }
+            });
+    });
     *index != before
 }
 
-fn number(
+#[allow(clippy::too_many_arguments)]
+fn override_field(
     ui: &mut Ui,
+    ed: &mut Editor,
     label: &str,
     value: &mut Option<f64>,
     base: f64,
+    speed: f64,
     range: std::ops::RangeInclusive<f64>,
+    width: f32,
 ) {
-    ui.label(label);
-    ui.horizontal(|ui| {
-        let mut displayed = value.unwrap_or(base);
-        if ui
-            .add(
-                DragValue::new(&mut displayed)
-                    .range(range)
-                    .speed(if label == "Opacity" { 0.01 } else { 1.0 }),
-            )
-            .changed()
-        {
-            *value = (displayed != base).then_some(displayed);
-        }
-        if value.is_some() && ui.small_button("Reset").clicked() {
-            *value = None;
-        }
-    });
-    ui.end_row();
+    let displayed = value.unwrap_or(base);
+    if let Some(next) = inspector::num_field(ui, ed, label, displayed, speed, range, width) {
+        *value = ((next - base).abs() > 1e-9).then_some(next);
+    }
 }
 
 fn save(ed: &mut Editor, frame: NodeId, flow: Prototype) {

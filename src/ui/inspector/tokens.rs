@@ -4,13 +4,15 @@
 //! Edits go through the same rules as the MCP tools (`crate::tokens`), and layers that use a
 //! changed token update on every page (`mcp::tokens::refresh`). Errors show in the status bar.
 
-use super::{seal_on_release, separator};
+use super::{
+    ACTION_W, FIELD_H, GAP, grid_row, seal_on_release, section_header, split_cols, text_input,
+};
 use crate::editor::Editor;
 use crate::mcp::{css, tokens::refresh};
 use crate::model::Color;
 use crate::theme;
 use crate::tokens::{Token, TokenType};
-use crate::ui::{c32, from32, title_text};
+use crate::ui::{c32, from32};
 use egui::{RichText, Ui};
 
 /// A single-line text field that reports its text when editing ends with a change.
@@ -19,12 +21,14 @@ fn text_cell(ui: &mut Ui, salt: &str, current: &str, width: f32) -> Option<Strin
     let mut buf = ui
         .data_mut(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| current.to_string());
-    let r = ui.add_sized(
-        egui::vec2(width, 20.0),
-        egui::TextEdit::singleline(&mut buf)
-            .font(egui::TextStyle::Monospace)
-            .horizontal_align(egui::Align::Center)
-            .vertical_align(egui::Align::Center),
+    let r = text_input(
+        ui,
+        ("token-cell", salt),
+        &mut buf,
+        "",
+        width,
+        true,
+        egui::Align::Min,
     );
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, buf.clone()));
@@ -71,27 +75,24 @@ enum Edit {
 }
 
 pub fn section(ui: &mut Ui, ed: &mut Editor) {
-    ui.horizontal(|ui| {
-        ui.label(title_text("Tokens"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.menu_button(RichText::new("+").font(theme::semibold(14.0)), |ui| {
-                for kind in TokenType::ALL {
-                    if ui.button(kind.label()).clicked() {
-                        let name = new_name(ed, kind);
-                        if ed
-                            .tokens
-                            .create(kind, &name, kind.default_value(), "")
-                            .is_ok()
-                        {
-                            ed.meta_dirty = true;
-                            ed.status = format!("Added token {name}");
-                        }
-                        ui.close();
-                    }
-                }
-            })
-            .response
+    section_header(ui, "Tokens", |ui| {
+        let resp = theme::icon_button(ui, theme::Icon::Plus, FIELD_H, false)
             .on_hover_text("Add a design token");
+        egui::Popup::menu(&resp).show(|ui| {
+            for kind in TokenType::ALL {
+                if ui.button(kind.label()).clicked() {
+                    let name = new_name(ed, kind);
+                    if ed
+                        .tokens
+                        .create(kind, &name, kind.default_value(), "")
+                        .is_ok()
+                    {
+                        ed.meta_dirty = true;
+                        ed.status = format!("Added token {name}");
+                    }
+                    ui.close();
+                }
+            }
         });
     });
     if ed.tokens.is_empty() {
@@ -130,17 +131,16 @@ pub fn section(ui: &mut Ui, ed: &mut Editor) {
     if let Some(e) = edit {
         apply(ed, e);
     }
-    separator(ui);
 }
 
 fn token_row(ui: &mut Ui, ed: &mut Editor, t: &Token, salt: &str) -> Option<Edit> {
     let mut out = None;
     let resolved = ed.tokens.resolve(&t.name).ok();
-    ui.horizontal(|ui| {
+    grid_row(ui, |ui| {
         // Every row keeps a swatch-sized slot so names and values line up across groups.
-        const SWATCH: f32 = 22.0;
+        const SWATCH: f32 = FIELD_H;
         if t.kind == TokenType::Color {
-            ui.spacing_mut().interact_size = egui::vec2(SWATCH, 20.0);
+            ui.spacing_mut().interact_size = egui::vec2(SWATCH, FIELD_H);
             let c = resolved
                 .as_deref()
                 .and_then(css::color)
@@ -152,18 +152,17 @@ fn token_row(ui: &mut Ui, ed: &mut Editor, t: &Token, salt: &str) -> Option<Edit
                 out = Some(Edit::Value(t.name.clone(), hex(from32(c2))));
             }
         } else {
-            ui.add_space(SWATCH);
+            ui.allocate_exact_size(egui::vec2(SWATCH, FIELD_H), egui::Sense::hover());
         }
-        let name_w = (ui.available_width() * 0.5 - 14.0).max(60.0);
-        let r = text_cell(ui, &format!("{salt}-name"), &t.name, name_w);
-        if let Some(n) = r {
+        let body_w = (ui.available_width() - ACTION_W - GAP).max(80.0);
+        let [name_w, value_w] = split_cols::<2>(body_w);
+        if let Some(n) = text_cell(ui, &format!("{salt}-name"), &t.name, name_w) {
             out = Some(Edit::Rename(t.name.clone(), n));
         }
-        let value_w = (ui.available_width() - 26.0).max(48.0);
         if let Some(v) = text_cell(ui, &format!("{salt}-value"), &t.value, value_w) {
             out = Some(Edit::Value(t.name.clone(), v));
         }
-        if theme::icon_button(ui, theme::Icon::Minus, 18.0, false)
+        if theme::icon_button(ui, theme::Icon::Minus, ACTION_W, false)
             .on_hover_text("Delete token (layers keep their current values)")
             .clicked()
         {

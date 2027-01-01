@@ -2,7 +2,10 @@
 //! lists, edited as one list of rows. Each row has a type menu grouped under Layer and
 //! Backdrop, a value field with its unit, a visibility toggle and remove.
 
-use super::{FIELD_H, GAP, add_remove, apply, num_input, section_header_add, visibility};
+use super::{
+    add_remove, apply, dropdown_button, grid_row, num_input, row_main_w, section_header_add,
+    split_cols, visibility,
+};
 use crate::editor::Editor;
 use crate::model::{Filter, FilterKind, Node, NodeId};
 use egui::Ui;
@@ -126,26 +129,35 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], slot: Slot, f: Filter) {
         });
     };
     let mut chosen: Option<(bool, FilterKind)> = None;
-    super::grid_row(ui, |ui| {
-        let w = ui.available_width() - (FIELD_H + GAP) * 2.0;
+    grid_row(ui, |ui| {
+        let w = row_main_w(ui, 2);
         let label = format!(
             "{}{}",
             if slot.0 { "Backdrop " } else { "" },
             name(f.kind).to_lowercase_if(slot.0)
         );
-        egui::ComboBox::from_id_salt("filter-kind")
-            .selected_text(label)
-            .width(w)
-            .show_ui(ui, |ui| {
-                for (backdrop, title) in [(false, "Layer"), (true, "Backdrop")] {
-                    ui.label(egui::RichText::new(title).weak().small());
-                    for k in FilterKind::ALL {
-                        let on = backdrop == slot.0 && k == f.kind;
-                        if ui.selectable_label(on, name(k)).clicked() && !on {
-                            chosen = Some((backdrop, k));
+        let popup_id = ui.id().with("filter-kind-popup");
+        let resp = dropdown_button(ui, popup_id, &label, false, w);
+        egui::Popup::menu(&resp)
+            .id(popup_id)
+            .width(w.max(140.0))
+            .show(|ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(ui.spacing().combo_height)
+                    .show(ui, |ui| {
+                        for (backdrop, title) in [(false, "Layer"), (true, "Backdrop")] {
+                            ui.label(egui::RichText::new(title).weak().small());
+                            for k in FilterKind::ALL {
+                                let on = backdrop == slot.0 && k == f.kind;
+                                if ui.selectable_label(on, name(k)).clicked() {
+                                    if !on {
+                                        chosen = Some((backdrop, k));
+                                    }
+                                    ui.close();
+                                }
+                            }
                         }
-                    }
-                }
+                    });
             });
         if visibility(ui, f.visible) {
             apply(ed, "filters", ids, |n| {
@@ -166,8 +178,8 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], slot: Slot, f: Filter) {
     if let Some((backdrop, kind)) = chosen {
         apply(ed, "filters", ids, |n| retarget(n, slot, backdrop, kind));
     }
-    super::grid_row(ui, |ui| {
-        let w = super::cols(ui, 2);
+    grid_row(ui, |ui| {
+        let [w, _] = split_cols::<2>(ui.available_width());
         if let Some(v) = num_input(
             ui,
             ed,

@@ -168,10 +168,10 @@ fn page_row(
                 row.left() + theme::ROW_INSET + theme::ROW_GLYPH / 2.0,
                 row.center().y,
             ),
-            egui::Vec2::splat(theme::ROW_GLYPH),
+            egui::Vec2::splat(theme::ROW_GLYPH - 2.0),
         ),
         Icon::Page,
-        p.icon_muted,
+        if active { p.icon } else { p.icon_muted },
     );
     let name_rect = egui::Rect::from_min_max(
         egui::pos2(
