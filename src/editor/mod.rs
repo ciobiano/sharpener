@@ -243,6 +243,53 @@ enum Gesture {
         pi: usize,
         part: vector_ops::PointPart,
     },
+    /// Dragging an on-canvas gradient endpoint, radial radius handle, or color stop.
+    GradientHandle {
+        id: NodeId,
+        fill_index: usize,
+        handle: GradientHandle,
+    },
+}
+
+/// Interactive handles drawn over the selected node's topmost gradient fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradientHandle {
+    LinearFrom,
+    LinearTo,
+    Stop(usize),
+    RadialCenter,
+    RadialEdgeX,
+    RadialEdgeY,
+}
+
+const PROJECT_UNDO_LIMIT: usize = 500;
+
+enum ProjectEdit {
+    Tokens {
+        before: crate::tokens::Tokens,
+        after: crate::tokens::Tokens,
+        /// Page ids whose `History` received a matching `"Update tokens"` step with this `seq`.
+        pages: Vec<String>,
+    },
+    DeletePage {
+        index: usize,
+        active_before: usize,
+        page_id: String,
+        slot: Option<Box<PageSlot>>,
+        comments: Vec<crate::comments::Thread>,
+    },
+    Comments {
+        before: crate::comments::Comments,
+        after: crate::comments::Comments,
+    },
+}
+
+struct ProjectStep {
+    seq: u64,
+    redo_seq: u64,
+    label: String,
+    edit: ProjectEdit,
+    coalesce_key: Option<String>,
 }
 
 /// Drag distance (screen px) before a press turns into a move.
@@ -347,6 +394,13 @@ pub struct Editor {
     /// Text we last put on the system clipboard (to recognize our own copy).
     clipboard_written: Option<String>,
     clipboard_style: Option<(crate::model::Style, crate::model::TextStyle)>,
+    /// Monotonic counters coordinating page `History` steps with project-level steps.
+    undo_seq: u64,
+    redo_seq: u64,
+    seq_override: Option<u64>,
+    project_undo: Vec<ProjectStep>,
+    project_redo: Vec<ProjectStep>,
+    project_sealed_at: u64,
 }
 
 impl Default for Editor {
@@ -425,6 +479,12 @@ impl Editor {
             clipboard_style: None,
             clipboard_io: None,
             clipboard_written: None,
+            undo_seq: 0,
+            redo_seq: 0,
+            seq_override: None,
+            project_undo: Vec::new(),
+            project_redo: Vec::new(),
+            project_sealed_at: 0,
         }
     }
 
@@ -451,12 +511,238 @@ impl Editor {
         Tx::new(&mut self.doc, rec)
     }
 
+    fn next_undo_seq(&mut self) -> u64 {
+        self.undo_seq += 1;
+        self.undo_seq
+    }
+
+    fn next_redo_seq(&mut self) -> u64 {
+        self.redo_seq += 1;
+        self.redo_seq
+    }
+
+    fn clear_project_history(&mut self) {
+        self.project_undo.clear();
+        self.project_redo.clear();
+        self.seq_override = None;
+        self.project_sealed_at = self.history.seal_count();
+    }
+
+    fn sync_project_seal(&mut self) {
+        let count = self.history.seal_count();
+        if count != self.project_sealed_at {
+            if let Some(top) = self.project_undo.last_mut() {
+                top.coalesce_key = None;
+            }
+            self.project_sealed_at = count;
+        }
+    }
+
+    pub fn seal_history(&mut self) {
+        self.history.seal();
+        self.sync_project_seal();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo() || (self.slot_page.is_none() && !self.project_undo.is_empty())
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo() || (self.slot_page.is_none() && !self.project_redo.is_empty())
+    }
+
+    fn push_project_step(
+        &mut self,
+        label: impl Into<String>,
+        coalesce_key: Option<String>,
+        seq: u64,
+        edit: ProjectEdit,
+    ) {
+        self.sync_project_seal();
+        if let (Some(key), Some(top)) = (&coalesce_key, self.project_undo.last_mut())
+            && self.project_redo.is_empty()
+            && !self.history.can_redo()
+            && top.coalesce_key.as_ref() == Some(key)
+            && let (
+                ProjectEdit::Tokens {
+                    before,
+                    after: top_after,
+                    pages: top_pages,
+                },
+                ProjectEdit::Tokens { after, pages, .. },
+            ) = (&mut top.edit, &edit)
+        {
+            *top_after = after.clone();
+            for pid in pages {
+                if !top_pages.contains(pid) {
+                    top_pages.push(pid.clone());
+                }
+            }
+            if *before == *top_after {
+                let any_page_matches = top_pages.iter().any(|pid| {
+                    self.pages.iter().enumerate().any(|(idx, p)| {
+                        &p.id == pid
+                            && if idx == self.active_page {
+                                self.history.top_undo_seq() == Some(top.seq)
+                            } else {
+                                p.stash
+                                    .as_ref()
+                                    .is_some_and(|s| s.history.top_undo_seq() == Some(top.seq))
+                            }
+                    })
+                });
+                if !any_page_matches {
+                    self.project_undo.pop();
+                }
+            }
+            return;
+        }
+        self.project_redo.clear();
+        self.history.clear_redo();
+        for p in &mut self.pages {
+            if let Some(s) = &mut p.stash {
+                s.history.clear_redo();
+            }
+        }
+        self.project_undo.push(ProjectStep {
+            seq,
+            redo_seq: 0,
+            label: label.into(),
+            edit,
+            coalesce_key,
+        });
+        if self.project_undo.len() > PROJECT_UNDO_LIMIT {
+            self.project_undo.remove(0);
+        }
+    }
+
+    /// Record a project token mutation alongside per-page `"Update tokens"` history entries so
+    /// undo and redo restore both `ed.tokens` and every linked layer across pages.
+    pub fn record_token_change(
+        &mut self,
+        label: &str,
+        before: crate::tokens::Tokens,
+        renames: &[(String, String)],
+        coalesce: Option<&str>,
+    ) -> usize {
+        self.sync_project_seal();
+        let reuse_seq = coalesce.and_then(|key| {
+            let top = self.project_undo.last()?;
+            (self.project_redo.is_empty()
+                && !self.history.can_redo()
+                && top.coalesce_key.as_deref() == Some(key))
+            .then_some(top.seq)
+        });
+        let seq = reuse_seq.unwrap_or_else(|| self.next_undo_seq());
+        let prev_override = self.seq_override.replace(seq);
+        let (updated, pages) = crate::mcp::tokens::refresh_pages(self, renames, coalesce);
+        self.seq_override = prev_override;
+        if self.tokens != before || !pages.is_empty() {
+            self.push_project_step(
+                label,
+                coalesce.map(String::from),
+                seq,
+                ProjectEdit::Tokens {
+                    before,
+                    after: self.tokens.clone(),
+                    pages,
+                },
+            );
+            self.meta_dirty = true;
+            self.revision += 1;
+        }
+        updated
+    }
+
+    fn record_deleted_page(
+        &mut self,
+        label: String,
+        index: usize,
+        active_before: usize,
+        page_id: String,
+        slot: PageSlot,
+        comments: Vec<crate::comments::Thread>,
+    ) {
+        let seq = self.next_undo_seq();
+        self.push_project_step(
+            label,
+            None,
+            seq,
+            ProjectEdit::DeletePage {
+                index,
+                active_before,
+                page_id,
+                slot: Some(Box::new(slot)),
+                comments,
+            },
+        );
+    }
+
+    /// Mutate project comments as one undoable step.
+    pub fn edit_comments<R>(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut crate::comments::Comments, &Document) -> R,
+    ) -> R {
+        let before = self.comments.clone();
+        let out = f(&mut self.comments, &self.doc);
+        if self.comments != before {
+            let seq = self.next_undo_seq();
+            self.push_project_step(
+                label,
+                None,
+                seq,
+                ProjectEdit::Comments {
+                    before,
+                    after: self.comments.clone(),
+                },
+            );
+            self.meta_dirty = true;
+            self.revision += 1;
+        }
+        out
+    }
+
+    /// Attachment file paths referenced by live comments or still reachable via undo/redo.
+    pub fn referenced_attachment_files(&self) -> std::collections::HashSet<String> {
+        let mut files = std::collections::HashSet::new();
+        let collect_threads =
+            |threads: &[crate::comments::Thread], out: &mut std::collections::HashSet<String>| {
+                for t in threads {
+                    for m in &t.messages {
+                        for a in &m.attachments {
+                            out.insert(a.file.clone());
+                        }
+                    }
+                }
+            };
+        collect_threads(&self.comments.threads, &mut files);
+        for step in self.project_undo.iter().chain(&self.project_redo) {
+            match &step.edit {
+                ProjectEdit::Comments { before, after } => {
+                    collect_threads(&before.threads, &mut files);
+                    collect_threads(&after.threads, &mut files);
+                }
+                ProjectEdit::DeletePage { comments, .. } => {
+                    collect_threads(comments, &mut files);
+                }
+                ProjectEdit::Tokens { .. } => {}
+            }
+        }
+        files
+    }
+
     pub fn commit(&mut self) {
         self.fixup();
-        if let Some((rec, key)) = self.rec.take()
-            && self.history.commit(&self.doc, rec, key)
-        {
-            self.revision += 1;
+        if let Some((rec, key)) = self.rec.take() {
+            let seq = self.seq_override.unwrap_or_else(|| self.next_undo_seq());
+            let had_seq_override = self.seq_override.is_some();
+            if self.history.commit_with_seq(&self.doc, rec, key, seq) {
+                if !had_seq_override && self.slot_page.is_none() {
+                    self.project_redo.clear();
+                }
+                self.revision += 1;
+            }
         }
     }
 
@@ -495,24 +781,189 @@ impl Editor {
         self.cancel_gesture();
         self.end_text_edit();
         self.commit();
-        let name = self.doc.name.clone();
-        if let Some(l) = self.history.undo(&mut self.doc) {
-            self.status = format!("Undo {l}");
+        if self.slot_page.is_some() {
+            let name = self.doc.name.clone();
+            if let Some(l) = self.history.undo(&mut self.doc) {
+                self.status = format!("Undo {l}");
+            }
+            self.sync_page_name(&name);
+            self.after_history();
+            return;
         }
-        self.sync_page_name(&name);
-        self.after_history();
+        let page_seq = self.history.top_undo_seq();
+        let proj_seq = self.project_undo.last().map(|s| s.seq);
+        if let Some(ps) = proj_seq
+            && page_seq.is_none_or(|pg| ps >= pg)
+        {
+            let mut step = self.project_undo.pop().unwrap();
+            let rseq = self.next_redo_seq();
+            step.redo_seq = rseq;
+            match &mut step.edit {
+                ProjectEdit::Tokens { before, pages, .. } => {
+                    self.tokens = before.clone();
+                    self.meta_dirty = true;
+                    for pid in pages.iter() {
+                        if let Some(idx) = self.pages.iter().position(|p| &p.id == pid) {
+                            let matches = if idx == self.active_page {
+                                self.history.top_undo_seq() == Some(step.seq)
+                            } else {
+                                self.pages[idx]
+                                    .stash
+                                    .as_ref()
+                                    .is_some_and(|s| s.history.top_undo_seq() == Some(step.seq))
+                            };
+                            if matches {
+                                self.with_page(idx, |ed| {
+                                    ed.history.undo_with_redo_seq(&mut ed.doc, rseq);
+                                    ed.after_history();
+                                });
+                            }
+                        }
+                    }
+                }
+                ProjectEdit::DeletePage {
+                    index,
+                    active_before,
+                    slot,
+                    comments,
+                    ..
+                } => {
+                    if let Some(mut restored) = slot.take() {
+                        restored.saved_gen = u64::MAX;
+                        let at = (*index).min(self.pages.len());
+                        self.pages.insert(at, *restored);
+                        if self.active_page >= at {
+                            self.active_page += 1;
+                        }
+                        for th in comments.iter() {
+                            if !self.comments.threads.iter().any(|cur| cur.id == th.id) {
+                                self.comments.threads.push(th.clone());
+                            }
+                        }
+                        let target = (*active_before).min(self.pages.len() - 1);
+                        self.switch_page(target);
+                        self.meta_dirty = true;
+                    }
+                }
+                ProjectEdit::Comments { before, .. } => {
+                    self.comments = before.clone();
+                    self.meta_dirty = true;
+                }
+            }
+            self.status = format!("Undo {}", step.label);
+            self.project_redo.push(step);
+            self.after_history();
+            return;
+        }
+        if page_seq.is_some() {
+            let rseq = self.next_redo_seq();
+            let name = self.doc.name.clone();
+            if let Some(l) = self.history.undo_with_redo_seq(&mut self.doc, rseq) {
+                self.status = format!("Undo {l}");
+            }
+            self.sync_page_name(&name);
+            self.after_history();
+        }
     }
 
     pub fn redo(&mut self) {
         self.cancel_gesture();
         self.end_text_edit();
         self.commit();
-        let name = self.doc.name.clone();
-        if let Some(l) = self.history.redo(&mut self.doc) {
-            self.status = format!("Redo {l}");
+        if self.slot_page.is_some() {
+            let name = self.doc.name.clone();
+            if let Some(l) = self.history.redo(&mut self.doc) {
+                self.status = format!("Redo {l}");
+            }
+            self.sync_page_name(&name);
+            self.after_history();
+            return;
         }
-        self.sync_page_name(&name);
-        self.after_history();
+        let page_rseq = self.history.top_redo_seq();
+        let proj_rseq = self.project_redo.last().map(|s| s.redo_seq);
+        if let Some(pr) = proj_rseq
+            && page_rseq.is_none_or(|pg| pr >= pg)
+        {
+            let mut step = self.project_redo.pop().unwrap();
+            match &mut step.edit {
+                ProjectEdit::Tokens { after, pages, .. } => {
+                    self.tokens = after.clone();
+                    self.meta_dirty = true;
+                    for pid in pages.iter() {
+                        if let Some(idx) = self.pages.iter().position(|p| &p.id == pid) {
+                            let matches = if idx == self.active_page {
+                                self.history.top_redo_seq() == Some(step.redo_seq)
+                            } else {
+                                self.pages[idx].stash.as_ref().is_some_and(|s| {
+                                    s.history.top_redo_seq() == Some(step.redo_seq)
+                                })
+                            };
+                            if matches {
+                                self.with_page(idx, |ed| {
+                                    ed.history.redo(&mut ed.doc);
+                                    ed.after_history();
+                                });
+                            }
+                        }
+                    }
+                }
+                ProjectEdit::DeletePage {
+                    index,
+                    page_id,
+                    slot,
+                    comments,
+                    ..
+                } => {
+                    if self.pages.len() > 1 {
+                        let idx = self
+                            .pages
+                            .iter()
+                            .position(|p| &p.id == page_id)
+                            .or_else(|| (*index < self.pages.len()).then_some(*index));
+                        if let Some(i) = idx {
+                            *comments = self
+                                .comments
+                                .threads
+                                .iter()
+                                .filter(|t| t.page == *page_id)
+                                .cloned()
+                                .collect();
+                            if i == self.active_page {
+                                let next = if i + 1 < self.pages.len() {
+                                    i + 1
+                                } else {
+                                    i - 1
+                                };
+                                self.switch_page(next);
+                            }
+                            let removed = self.pages.remove(i);
+                            if self.active_page > i {
+                                self.active_page -= 1;
+                            }
+                            *slot = Some(Box::new(removed));
+                            self.meta_dirty = true;
+                        }
+                    }
+                }
+                ProjectEdit::Comments { after, .. } => {
+                    self.comments = after.clone();
+                    self.meta_dirty = true;
+                }
+            }
+            step.redo_seq = 0;
+            self.status = format!("Redo {}", step.label);
+            self.project_undo.push(step);
+            self.after_history();
+            return;
+        }
+        if page_rseq.is_some() {
+            let name = self.doc.name.clone();
+            if let Some(l) = self.history.redo(&mut self.doc) {
+                self.status = format!("Redo {l}");
+            }
+            self.sync_page_name(&name);
+            self.after_history();
+        }
     }
 
     fn after_history(&mut self) {
@@ -1038,6 +1489,10 @@ impl Editor {
                 return;
             }
         }
+        // Gradient handles on the selected shape take priority over resize handles.
+        if self.gradient_handle_down(pos, world, double) {
+            return;
+        }
         // Resize handles of the current selection take priority.
         if self.text_edit.is_none()
             && let Some(b) = self.selection_bounds()
@@ -1544,7 +1999,287 @@ impl Editor {
                 self.drag_path_part(si, pi, part, w);
                 self.gesture = Gesture::PathPart { si, pi, part };
             }
+            Gesture::GradientHandle {
+                id,
+                fill_index,
+                handle,
+            } => {
+                self.drag_gradient_handle(id, fill_index, handle, world);
+                self.gesture = Gesture::GradientHandle {
+                    id,
+                    fill_index,
+                    handle,
+                };
+            }
         }
+    }
+
+    /// Topmost gradient fill eligible for on-canvas handles on the current selection.
+    pub fn active_gradient(&self) -> Option<(NodeId, usize, Rect)> {
+        if self.tool != Tool::Select
+            || self.selection.len() != 1
+            || self.text_edit.is_some()
+            || self.path_edit.is_some()
+        {
+            return None;
+        }
+        let id = self.selection[0];
+        if self.doc.is_effectively_locked(id) {
+            return None;
+        }
+        let n = self.doc.get(id)?;
+        let wr = self.doc.world_rect(id)?;
+        if wr.w <= 1e-6 || wr.h <= 1e-6 || wr.w.min(wr.h) * self.camera.zoom < 24.0 {
+            return None;
+        }
+        let fill_index = n
+            .style
+            .fills
+            .iter()
+            .rposition(|p| matches!(p, Paint::Linear { .. } | Paint::Radial { .. }))?;
+        Some((id, fill_index, wr))
+    }
+
+    /// World-space handle positions and swatch colors for a node's gradient fill.
+    pub fn gradient_handle_positions(
+        &self,
+        id: NodeId,
+        fill_index: usize,
+        wr: Rect,
+    ) -> Vec<(GradientHandle, V2, Color)> {
+        let Some(paint) = self.doc.get(id).and_then(|n| n.style.fills.get(fill_index)) else {
+            return Vec::new();
+        };
+        let at = |u: V2| v2(wr.x + u.x * wr.w, wr.y + u.y * wr.h);
+        match paint {
+            Paint::Linear { stops, from, to } => {
+                let p0 = at(*from);
+                let p1 = at(*to);
+                let first_c = stops.first().map_or(Color::WHITE, |s| s.color);
+                let last_c = stops.last().map_or(Color::BLACK, |s| s.color);
+                let mut out = vec![
+                    (GradientHandle::LinearFrom, p0, first_c),
+                    (GradientHandle::LinearTo, p1, last_c),
+                ];
+                for (si, &s) in stops
+                    .iter()
+                    .enumerate()
+                    .take(stops.len().saturating_sub(1))
+                    .skip(1)
+                {
+                    out.push((GradientHandle::Stop(si), p0 + (p1 - p0) * s.pos, s.color));
+                }
+                out
+            }
+            Paint::Radial {
+                stops,
+                center,
+                radius,
+            } => {
+                let c = at(*center);
+                let ex = c + v2(radius.x * wr.w, 0.0);
+                let ey = c + v2(0.0, radius.y * wr.h);
+                let first_c = stops.first().map_or(Color::WHITE, |s| s.color);
+                let last_c = stops.last().map_or(Color::BLACK, |s| s.color);
+                let mut out = vec![
+                    (GradientHandle::RadialCenter, c, first_c),
+                    (GradientHandle::RadialEdgeX, ex, last_c),
+                    (GradientHandle::RadialEdgeY, ey, last_c),
+                ];
+                for (si, &s) in stops
+                    .iter()
+                    .enumerate()
+                    .take(stops.len().saturating_sub(1))
+                    .skip(1)
+                {
+                    out.push((
+                        GradientHandle::Stop(si),
+                        c + v2(radius.x * wr.w * s.pos, 0.0),
+                        s.color,
+                    ));
+                }
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn gradient_handle_down(&mut self, pos: V2, _world: V2, double: bool) -> bool {
+        let Some((id, fill_index, wr)) = self.active_gradient() else {
+            return false;
+        };
+        const HANDLE_R: f64 = 8.0;
+        let handles = self.gradient_handle_positions(id, fill_index, wr);
+        for (handle, wp, _) in handles {
+            if self.camera.world_to_screen(wp).dist(pos) <= HANDLE_R {
+                self.begin("Edit gradient");
+                self.gesture = Gesture::GradientHandle {
+                    id,
+                    fill_index,
+                    handle,
+                };
+                return true;
+            }
+        }
+        if !double {
+            return false;
+        }
+        let seg = self
+            .doc
+            .get(id)
+            .and_then(|n| n.style.fills.get(fill_index))
+            .and_then(|p| {
+                let at = |u: V2| v2(wr.x + u.x * wr.w, wr.y + u.y * wr.h);
+                match p {
+                    Paint::Linear { from, to, .. } => Some((at(*from), at(*to))),
+                    Paint::Radial { center, radius, .. } => {
+                        let c = at(*center);
+                        Some((c, c + v2(radius.x * wr.w, 0.0)))
+                    }
+                    _ => None,
+                }
+            });
+        let Some((a, b)) = seg else {
+            return false;
+        };
+        let sa = self.camera.world_to_screen(a);
+        let sb = self.camera.world_to_screen(b);
+        let sd = sb - sa;
+        let len2 = sd.x * sd.x + sd.y * sd.y;
+        if len2 <= 1e-6 {
+            return false;
+        }
+        let t = (((pos.x - sa.x) * sd.x + (pos.y - sa.y) * sd.y) / len2).clamp(0.0, 1.0);
+        if !(0.05..=0.95).contains(&t) {
+            return false;
+        }
+        let closest = sa + sd * t;
+        if closest.dist(pos) > 6.0 {
+            return false;
+        }
+        self.begin("Add gradient stop");
+        {
+            let mut tx = self.tx();
+            if let Some(n) = tx.node_mut(id)
+                && let Some(paint) = n.style.fills.get_mut(fill_index)
+            {
+                let (Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) = paint else {
+                    return false;
+                };
+                let rgba = crate::model::sample_stops(stops, t);
+                let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                stops.push(crate::model::Stop {
+                    pos: t,
+                    color: Color::rgba(byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3])),
+                });
+                stops.sort_by(|x, y| x.pos.total_cmp(&y.pos));
+                crate::tokens::unlink(&mut n.tokens, "background");
+            }
+        }
+        self.mark_overrides(&[id], "fills");
+        self.commit();
+        true
+    }
+
+    fn drag_gradient_handle(
+        &mut self,
+        id: NodeId,
+        fill_index: usize,
+        handle: GradientHandle,
+        world: V2,
+    ) {
+        let Some(wr) = self.doc.world_rect(id) else {
+            return;
+        };
+        if wr.w <= 1e-6 || wr.h <= 1e-6 {
+            return;
+        }
+        let shift = self.mods.shift;
+        let to_unit = |wp: V2| v2((wp.x - wr.x) / wr.w, (wp.y - wr.y) / wr.h);
+        let at = |u: V2| v2(wr.x + u.x * wr.w, wr.y + u.y * wr.h);
+        let snap_dir = |anchor: V2, target: V2| {
+            let d = target - anchor;
+            let len = d.len();
+            if len <= 1e-6 {
+                return target;
+            }
+            let step = std::f64::consts::PI / 12.0;
+            let ang = (d.y.atan2(d.x) / step).round() * step;
+            anchor + v2(ang.cos(), ang.sin()) * len
+        };
+        {
+            let mut tx = self.tx();
+            let Some(n) = tx.node_mut(id) else { return };
+            let Some(paint) = n.style.fills.get_mut(fill_index) else {
+                return;
+            };
+            match (paint, handle) {
+                (Paint::Linear { from, to, .. }, GradientHandle::LinearFrom) => {
+                    let wp = if shift {
+                        snap_dir(at(*to), world)
+                    } else {
+                        world
+                    };
+                    *from = to_unit(wp);
+                }
+                (Paint::Linear { from, to, .. }, GradientHandle::LinearTo) => {
+                    let wp = if shift {
+                        snap_dir(at(*from), world)
+                    } else {
+                        world
+                    };
+                    *to = to_unit(wp);
+                }
+                (Paint::Linear { stops, from, to }, GradientHandle::Stop(si)) => {
+                    if let Some(stop) = stops.get_mut(si) {
+                        let p0 = at(*from);
+                        let p1 = at(*to);
+                        let d = p1 - p0;
+                        let denom = d.x * d.x + d.y * d.y;
+                        if denom > 1e-9 {
+                            let t = ((world.x - p0.x) * d.x + (world.y - p0.y) * d.y) / denom;
+                            stop.pos = t.clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                (Paint::Radial { center, .. }, GradientHandle::RadialCenter) => {
+                    *center = to_unit(world);
+                }
+                (Paint::Radial { center, radius, .. }, GradientHandle::RadialEdgeX) => {
+                    let c = at(*center);
+                    radius.x = ((world.x - c.x).abs() / wr.w).max(0.01);
+                    if shift {
+                        radius.y = (radius.x * wr.w / wr.h).max(0.01);
+                    }
+                }
+                (Paint::Radial { center, radius, .. }, GradientHandle::RadialEdgeY) => {
+                    let c = at(*center);
+                    radius.y = ((world.y - c.y).abs() / wr.h).max(0.01);
+                    if shift {
+                        radius.x = (radius.y * wr.h / wr.w).max(0.01);
+                    }
+                }
+                (
+                    Paint::Radial {
+                        stops,
+                        center,
+                        radius,
+                    },
+                    GradientHandle::Stop(si),
+                ) => {
+                    if let Some(stop) = stops.get_mut(si) {
+                        let c = at(*center);
+                        let dx = radius.x * wr.w;
+                        if dx.abs() > 1e-6 {
+                            stop.pos = ((world.x - c.x) / dx).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                _ => return,
+            }
+            crate::tokens::unlink(&mut n.tokens, "background");
+        }
+        self.mark_overrides(&[id], "fills");
     }
 
     fn resize_bounds(&self, (hx, hy): (f64, f64), start: V2, world: V2, b0: Rect) -> Rect {
@@ -1730,6 +2465,7 @@ impl Editor {
                 }
             }
             Gesture::PathPart { .. } => self.commit(),
+            Gesture::GradientHandle { .. } => self.commit(),
         }
     }
 

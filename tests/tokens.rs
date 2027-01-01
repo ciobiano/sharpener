@@ -452,7 +452,17 @@ fn unlinking_keeps_the_value_and_stops_following() {
     assert_eq!(r["layersUpdated"], 0, "{r}");
     assert_eq!(fill(&h, card), hex("#3b82f6"));
 
-    // Undo brings the link back, and with it the token's current value on the next change.
+    // First undo reverts the token edit itself; second undo brings the link back.
+    h.ed.undo();
+    assert_eq!(h.ed.tokens.get("--blue-500").unwrap().value, "#3b82f6");
+    assert!(
+        !h.ed
+            .doc
+            .get(card)
+            .unwrap()
+            .tokens
+            .contains_key("backgroundColor")
+    );
     h.ed.undo();
     assert!(
         h.ed.doc

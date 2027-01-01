@@ -29,6 +29,10 @@ pub struct Change {
     /// The document name before and after, when it changed.
     name: Option<(String, String)>,
     coalesce_key: Option<String>,
+    /// Monotonic editor undo sequence assigned when this change was recorded (0 = untracked).
+    seq: u64,
+    /// Monotonic editor redo sequence assigned when this change was undone (0 = untracked).
+    redo_seq: u64,
 }
 
 impl Change {
@@ -238,11 +242,25 @@ pub struct History {
     redo: Vec<Change>,
     /// Bumps on every commit, undo and redo, so savers can tell whether anything changed.
     generation: u64,
+    /// Bumps on every `seal()` call so project-level coalescing can follow inspector seals.
+    seal_count: u64,
 }
 
 impl History {
     /// Finalize a recording into a change. Returns false when nothing changed.
     pub fn commit(&mut self, doc: &Document, rec: Recording, coalesce_key: Option<String>) -> bool {
+        self.commit_with_seq(doc, rec, coalesce_key, 0)
+    }
+
+    /// Finalize a recording into a change tagged with an editor-wide undo sequence.
+    /// When coalescing into the top entry, the top entry keeps its existing `seq`.
+    pub fn commit_with_seq(
+        &mut self,
+        doc: &Document,
+        rec: Recording,
+        coalesce_key: Option<String>,
+        seq: u64,
+    ) -> bool {
         let entries: Vec<Entry> = rec
             .order
             .iter()
@@ -271,6 +289,8 @@ impl History {
             background,
             name,
             coalesce_key,
+            seq,
+            redo_seq: 0,
         };
         self.generation += 1;
         if let (Some(key), Some(top)) = (&change.coalesce_key, self.undo.last_mut())
@@ -293,8 +313,13 @@ impl History {
     }
 
     pub fn undo(&mut self, doc: &mut Document) -> Option<String> {
-        let c = self.undo.pop()?;
+        self.undo_with_redo_seq(doc, 0)
+    }
+
+    pub fn undo_with_redo_seq(&mut self, doc: &mut Document, redo_seq: u64) -> Option<String> {
+        let mut c = self.undo.pop()?;
         c.apply(doc, false);
+        c.redo_seq = redo_seq;
         self.generation += 1;
         let label = c.label.clone();
         self.redo.push(c);
@@ -302,12 +327,29 @@ impl History {
     }
 
     pub fn redo(&mut self, doc: &mut Document) -> Option<String> {
-        let c = self.redo.pop()?;
+        let mut c = self.redo.pop()?;
         c.apply(doc, true);
+        c.redo_seq = 0;
         self.generation += 1;
         let label = c.label.clone();
         self.undo.push(c);
         Some(label)
+    }
+
+    pub fn top_undo_seq(&self) -> Option<u64> {
+        self.undo.last().map(|c| c.seq)
+    }
+
+    pub fn top_redo_seq(&self) -> Option<u64> {
+        self.redo.last().map(|c| c.redo_seq)
+    }
+
+    pub fn clear_redo(&mut self) {
+        self.redo.clear();
+    }
+
+    pub fn seal_count(&self) -> u64 {
+        self.seal_count
     }
 
     pub fn generation(&self) -> u64 {
@@ -327,6 +369,7 @@ impl History {
     }
     /// Stop coalescing into the current top entry (e.g. on focus change).
     pub fn seal(&mut self) {
+        self.seal_count += 1;
         if let Some(top) = self.undo.last_mut() {
             top.coalesce_key = None;
         }
@@ -551,5 +594,39 @@ mod tests {
         });
         assert_eq!(h.undo_len(), 0);
         assert_eq!(doc.background, None);
+    }
+
+    #[test]
+    fn tracks_sequences_seal_count_and_clear_redo() {
+        let mut doc = Document::default();
+        let mut h = History::default();
+        let mut rec = Recording::new("add", &doc);
+        add(
+            &mut Tx::new(&mut doc, &mut rec),
+            NodeKind::Rect,
+            Rect::new(0., 0., 1., 1.),
+            None,
+        );
+        assert!(h.commit_with_seq(&doc, rec, Some("k".into()), 7));
+        assert_eq!(h.top_undo_seq(), Some(7));
+
+        let mut rec2 = Recording::new("move", &doc);
+        Tx::new(&mut doc, &mut rec2)
+            .node_mut(NodeId(1))
+            .unwrap()
+            .rect
+            .x = 5.0;
+        assert!(h.commit_with_seq(&doc, rec2, Some("k".into()), 99));
+        assert_eq!(h.top_undo_seq(), Some(7), "coalescing keeps original seq");
+
+        assert_eq!(h.seal_count(), 0);
+        h.seal();
+        assert_eq!(h.seal_count(), 1);
+
+        assert_eq!(h.undo_with_redo_seq(&mut doc, 42).as_deref(), Some("add"));
+        assert_eq!(h.top_redo_seq(), Some(42));
+        h.clear_redo();
+        assert_eq!(h.top_redo_seq(), None);
+        assert!(!h.can_redo());
     }
 }

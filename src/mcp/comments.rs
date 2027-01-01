@@ -431,8 +431,14 @@ pub fn set_status(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
     let status =
         Status::parse(st).ok_or_else(|| format!("status must be open or resolved, not `{st}`"))?;
     let by = agent();
-    ed.comments.set_status(&id, status, &by, now_ms())?;
-    written(ed);
+    let label = if status == Status::Resolved {
+        "Resolve comment"
+    } else {
+        "Reopen comment"
+    };
+    ed.edit_comments(label, |comments, _| {
+        comments.set_status(&id, status, &by, now_ms())
+    })?;
     out(json!({"commentThreadId": id, "status": status.as_str()}))
 }
 
@@ -446,11 +452,14 @@ pub fn reply(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
         Some(_) => return Err("`resolve` must be true or false".into()),
     };
     let now = now_ms();
-    let mid = ed.comments.reply(&id, &by, Draft::text(text), now)?;
-    // Replying and closing the thread in one call saves the agent a round trip.
-    if resolve {
-        ed.comments.set_status(&id, Status::Resolved, &by, now)?;
-    }
+    let mid = ed.edit_comments("Reply to comment", |comments, _| {
+        let mid = comments.reply(&id, &by, Draft::text(text), now)?;
+        // Replying and closing the thread in one call saves the agent a round trip.
+        if resolve {
+            comments.set_status(&id, Status::Resolved, &by, now)?;
+        }
+        Ok::<String, String>(mid)
+    })?;
     let t = ed.comments.thread(&id).expect("thread exists");
     let m = t.message(&mid).expect("message exists");
     let v = json!({
@@ -461,7 +470,6 @@ pub fn reply(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
         "mentions": mentions(ed, m.mentions.iter()),
         "status": t.status.as_str(),
     });
-    written(ed);
     out(v)
 }
 
@@ -471,7 +479,8 @@ pub fn react(ed: &mut Editor, a: &Map<String, Value>) -> ToolResult {
     let on = a.get("on").and_then(Value::as_bool).unwrap_or(true);
     let by = agent();
     let message = s(a, "messageId");
-    let now = ed.comments.react(&id, message, emoji, &by, Some(on))?;
-    written(ed);
+    let now = ed.edit_comments("React to comment", |comments, _| {
+        comments.react(&id, message, emoji, &by, Some(on))
+    })?;
     out(json!({"commentThreadId": id, "emoji": emoji, "on": now}))
 }

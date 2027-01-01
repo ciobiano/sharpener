@@ -82,6 +82,7 @@ impl Editor {
             .collect();
         self.active_page = active_i;
         self.meta_dirty = false;
+        self.clear_project_history();
     }
 
     pub fn active_page_id(&self) -> &str {
@@ -241,6 +242,7 @@ impl Editor {
         if self.pages.len() <= 1 || i >= self.pages.len() {
             return None;
         }
+        let active_before = self.active_page;
         if i == self.active_page {
             self.switch_page(if i + 1 < self.pages.len() {
                 i + 1
@@ -252,10 +254,27 @@ impl Editor {
         if self.active_page > i {
             self.active_page -= 1;
         }
+        let page_id = removed.id.clone();
+        let page_name = removed.name.clone();
+        let comments = self
+            .comments
+            .threads
+            .iter()
+            .filter(|t| t.page == page_id)
+            .cloned()
+            .collect();
+        self.record_deleted_page(
+            format!("Delete {page_name}"),
+            i,
+            active_before,
+            page_id.clone(),
+            removed,
+            comments,
+        );
         self.meta_dirty = true;
         self.revision += 1;
-        self.status = format!("Deleted {}", removed.name);
-        Some(removed.id)
+        self.status = format!("Deleted {page_name}");
+        Some(page_id)
     }
 
     /// Move page `from` to position `to`.
