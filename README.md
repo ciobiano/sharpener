@@ -187,7 +187,7 @@ sharpener --import board.excalidraw                                 # new projec
 
 The tools sit in the floating bar at the bottom of the canvas. Select a layer and edit it in
 **Style** on the right. Pages and the layer tree are on the left.
-[docs/sketch-update.md](docs/sketch-update.md) is a short tour, and
+[docs/workspace.md](docs/workspace.md) is a short tour, and
 [docs/reference.md](docs/reference.md) covers how the canvas behaves, video export, a feature
 comparison with Paper, Figma and Excalidraw, and the known gaps.
 
@@ -226,8 +226,9 @@ SHARPENER_REQUIRE_GPU=1 cargo test                # fail instead of skip when th
 cargo test --release --test perf -- --nocapture   # frame timings with 10k elements
 ```
 
-The GPU tests render through wgpu and rewrite the screenshots in `docs/screenshots/`. On a Mac
-most come out different from the committed ones, so restore them with
+The GPU tests render through wgpu into `docs/screenshots/` (gitignored except the three doc
+images: `app_demo.png`, `milestone3_figma_core.png` and `milestone4_whiteboard.png`). On a Mac
+those three often differ from the committed bytes, so restore them with
 `git checkout -- docs/screenshots` unless you meant to update them. Before a pull request, also
 run `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
 [docs/testing.md](docs/testing.md) says what each suite covers.

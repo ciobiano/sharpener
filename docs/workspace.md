@@ -36,7 +36,7 @@ Projects, folders, and resources are local to Sharpener. The workspace does not 
 - [Project format](../src/project/format.rs) stores page nodes and project metadata. [Prototype data](../src/model/prototype.rs) stores frame links, named states, and layer overrides. [The player](../src/ui/prototype.rs) renders a playback copy and leaves the editable scene and undo history alone.
 - [Theme options](../src/options.rs) persist under the projects root. The [theme](../src/theme.rs) supplies the light and dark UI styles. The canvas also supports a page background and a separate Light canvas setting.
 - [Font discovery](../src/fonts.rs) resolves installed font faces. [MCP import](../src/mcp/exec.rs) handles SVG imports and resolves right and bottom positioning against laid-out bounds.
-- On Windows, the [GPU backend selection](../src/render/gpu.rs) excludes OpenGL by default. See the [Windows ARM64 verification log](../PROGRESS.md#windows-verification-log-2026-10-17) for the original contributor's hardware results.
+- On Windows, the [GPU backend selection](../src/render/gpu.rs) excludes OpenGL by default and uses Vulkan or DirectX 12.
 
 Run these checks from the repository root:
 
