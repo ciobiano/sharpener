@@ -1,3 +1,8 @@
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 use sharpener::app::Start;
 use sharpener::editor::Editor;
 use sharpener::io::{export, file, import, png, svg};
@@ -59,9 +64,57 @@ fn load_editor(path: Option<&str>, demo: bool) -> Result<Editor, String> {
     Ok(ed)
 }
 
+#[cfg(any(test, all(target_os = "windows", not(debug_assertions))))]
+fn is_cli_invocation(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--help"
+                | "-h"
+                | "--screenshot"
+                | "--export-png"
+                | "--export-svg"
+                | "--export-pdf"
+                | "--export"
+                | "--import"
+        )
+    })
+}
+
+#[cfg(all(target_os = "windows", not(debug_assertions)))]
+fn attach_parent_console_if_needed(args: &[String]) {
+    if !is_cli_invocation(args) {
+        return;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+        fn GetStdHandle(n_std_handle: u32) -> *mut std::ffi::c_void;
+    }
+    // SAFETY: Standard Win32 kernel32 console APIs. Attach only when neither stdout nor
+    // stderr is already redirected to a file or pipe, so scripted captures like smoke tests
+    // keep their redirected handles intact.
+    unsafe {
+        let invalid = -1isize as *mut std::ffi::c_void;
+        let out = GetStdHandle(STD_OUTPUT_HANDLE);
+        let err = GetStdHandle(STD_ERROR_HANDLE);
+        let has_out = !out.is_null() && out != invalid;
+        let has_err = !err.is_null() && err != invalid;
+        if !has_out && !has_err {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    attach_parent_console_if_needed(&args);
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    match run(std::env::args().skip(1).collect()) {
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -286,4 +339,53 @@ fn run(args: Vec<String>) -> Result<(), String> {
         Some(p) => Start::Scratch(Box::new(load_editor(Some(p), false)?)),
     };
     sharpener::app::run(start)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cli_invocation;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn gui_launches_do_not_attach_parent_console() {
+        assert!(!is_cli_invocation(&args(&[])));
+        assert!(!is_cli_invocation(&args(&["--demo"])));
+        assert!(!is_cli_invocation(&args(&["project/dir"])));
+        assert!(!is_cli_invocation(&args(&["doc.sketch-rs"])));
+    }
+
+    #[test]
+    fn cli_flags_attach_parent_console() {
+        assert!(is_cli_invocation(&args(&["--help"])));
+        assert!(is_cli_invocation(&args(&["-h"])));
+        assert!(is_cli_invocation(&args(&[
+            "--screenshot",
+            "out.png",
+            "--demo"
+        ])));
+        assert!(is_cli_invocation(&args(&[
+            "--export-png",
+            "a.png",
+            "b.sketch-rs"
+        ])));
+        assert!(is_cli_invocation(&args(&[
+            "--export-svg",
+            "a.svg",
+            "b.sketch-rs"
+        ])));
+        assert!(is_cli_invocation(&args(&[
+            "--export-pdf",
+            "a.pdf",
+            "b.sketch-rs"
+        ])));
+        assert!(is_cli_invocation(&args(&[
+            "--export",
+            "out",
+            "b.sketch-rs"
+        ])));
+        assert!(is_cli_invocation(&args(&["--import", "scene.svg"])));
+    }
 }
