@@ -1145,7 +1145,7 @@ fn composer(ui: &mut Ui, ed: &mut Editor, c: &mut Composer, o: ComposerOpts) -> 
     egui::Frame::NONE
         .fill(p.field)
         .stroke(Stroke::new(if had_focus { 1.5 } else { 1.0 }, border))
-        .corner_radius(theme::CARD_RADIUS)
+        .corner_radius(theme::CONTROL_RADIUS + 6)
         .inner_margin(egui::Margin {
             left: 10,
             right: 6,
@@ -1982,7 +1982,7 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, value: &mut T, options: &[(T, Str
     egui::Frame::NONE
         .fill(p.control)
         .corner_radius(theme::TRACK_RADIUS)
-        .inner_margin(2.0)
+        .inner_margin(3.0)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(|ui| {

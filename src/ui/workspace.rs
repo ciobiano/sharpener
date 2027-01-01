@@ -256,8 +256,7 @@ fn project_tab(ui: &mut Ui, name: &str, width: f32, active: bool) -> (bool, bool
     let x = ui.interact(close, resp.id.with("close"), Sense::click());
     x.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Close tab"));
     if x.hovered() {
-        ui.painter()
-            .rect_filled(close, theme::CONTROL_RADIUS, p.hover);
+        ui.painter().rect_filled(close, 2.0, p.hover);
     }
     let glyph = Rect::from_center_size(close.center(), egui::Vec2::splat(10.0));
     theme::paint_icon(

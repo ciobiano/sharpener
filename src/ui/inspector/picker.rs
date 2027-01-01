@@ -11,7 +11,6 @@ use crate::mcp::{css, tokens as mcp_tokens};
 use crate::model::{Node, NodeId};
 use crate::theme;
 use crate::tokens::{self, TokenType};
-use crate::ui::c32;
 use egui::{RichText, Ui};
 
 enum Pick {
@@ -49,7 +48,13 @@ fn menu(
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                     if let Some(c) = css::color(&value) {
-                        ui.painter().rect_filled(rect, 3.0, c32(c));
+                        super::paint_swatch(
+                            ui.painter(),
+                            rect,
+                            c,
+                            2.0,
+                            theme::pal(ui).control_border,
+                        );
                     }
                 }
                 let r = ui.selectable_label(on, RichText::new(&t.name).monospace());
@@ -120,13 +125,7 @@ pub(super) fn field(
                     egui::pos2(rect.left() + 6.0 + 7.0, rect.center().y),
                     egui::Vec2::splat(14.0),
                 );
-                egui::color_picker::show_color_at(ui.painter(), c32(c), sw);
-                ui.painter().rect_stroke(
-                    sw,
-                    3.0,
-                    egui::Stroke::new(1.0, p.control_border),
-                    egui::StrokeKind::Inside,
-                );
+                super::paint_swatch(ui.painter(), sw, c, 2.0, p.control_border);
                 text_left = sw.right() + 6.0;
             }
             let text_w = (rect.right() - 8.0 - text_left).max(0.0);

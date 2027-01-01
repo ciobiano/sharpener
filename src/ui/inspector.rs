@@ -642,6 +642,46 @@ pub(super) fn toggle_button(
     resp
 }
 
+/// Paint a rounded swatch with clean corners, splitting vertically to show alpha when
+/// `c.a < 255`.
+pub(super) fn paint_swatch(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    c: Color,
+    radius: f32,
+    border: egui::Color32,
+) {
+    let r = radius.round().clamp(0.0, 255.0) as u8;
+    if c.a == 255 {
+        painter.rect_filled(rect, r, c32(c));
+    } else {
+        let mid = rect.center().x;
+        let left = egui::Rect::from_min_max(rect.min, egui::pos2(mid, rect.max.y));
+        let right = egui::Rect::from_min_max(egui::pos2(mid, rect.min.y), rect.max);
+        let left_r = egui::CornerRadius {
+            nw: r,
+            sw: r,
+            ne: 0,
+            se: 0,
+        };
+        let right_r = egui::CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: r,
+            se: r,
+        };
+        painter.rect_filled(left, left_r, egui::Color32::from_rgb(c.r, c.g, c.b));
+        painter.rect_filled(right, right_r, egui::Color32::from_gray(160));
+        painter.rect_filled(right, right_r, c32(c));
+    }
+    painter.rect_stroke(
+        rect,
+        r,
+        egui::Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// Single-field color swatch and editable hex value (`#RRGGBB`) with a picker popup.
 #[allow(clippy::too_many_arguments)]
 fn rgb_color_field(
@@ -673,13 +713,7 @@ fn rgb_color_field(
     child.visuals_mut().text_edit_bg_color = Some(egui::Color32::TRANSPARENT);
     child.visuals_mut().selection.stroke = egui::Stroke::NONE;
     let (sw, resp) = child.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
-    egui::color_picker::show_color_at(child.painter(), c32(c), sw);
-    child.painter().rect_stroke(
-        sw,
-        3.0,
-        egui::Stroke::new(1.0, p.control_border),
-        egui::StrokeKind::Inside,
-    );
+    paint_swatch(child.painter(), sw, c, 2.0, p.control_border);
     let resp = resp.on_hover_text(tip);
     egui::Popup::menu(&resp)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -816,20 +850,20 @@ pub(super) fn color_chip_with(
                 child.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
             if mix.color {
                 // A split swatch: two grays with a slash, since there is no single color to show.
-                child.painter().rect_filled(sw, 3.0, p.control_border);
+                child.painter().rect_filled(sw, 2.0, p.control_border);
                 child.painter().line_segment(
                     [sw.left_bottom(), sw.right_top()],
                     egui::Stroke::new(1.5, p.secondary),
                 );
+                child.painter().rect_stroke(
+                    sw,
+                    2.0,
+                    egui::Stroke::new(1.0, p.control_border),
+                    egui::StrokeKind::Inside,
+                );
             } else {
-                egui::color_picker::show_color_at(child.painter(), c32(c), sw);
+                paint_swatch(child.painter(), sw, c, 2.0, p.control_border);
             }
-            child.painter().rect_stroke(
-                sw,
-                3.0,
-                egui::Stroke::new(1.0, p.control_border),
-                egui::StrokeKind::Inside,
-            );
             let resp = resp.on_hover_text("Edit color");
             egui::Popup::menu(&resp)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
