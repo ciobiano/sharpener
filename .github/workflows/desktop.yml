@@ -3,9 +3,10 @@
 #
 # - Publishing a release builds the release's tag and attaches the packages.
 # - Run it by hand (Actions > Windows and Linux builds > Run workflow) to attach packages to a
-#   release that is already out. "ref" builds another commit or branch for it.
-# - A pull request that changes the packaging builds everything without uploading, so the
-#   packages can be checked first. They are kept as workflow artifacts for 7 days.
+#   release that is already out. Leave "tag" empty for a dry-run release-candidate build that
+#   uploads artifacts without attaching to a release. "ref" builds another commit or branch.
+# - A pull request that changes the packaging or smoke test script builds everything without
+#   uploading, so the packages can be checked first. They are kept as workflow artifacts for 7 days.
 name: Windows and Linux builds
 
 on:
@@ -14,8 +15,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the packages to, such as v1.0.0
-        required: true
+        description: Release tag to attach the packages to, such as v1.1.0 (leave empty for a dry-run build)
+        required: false
       ref:
         description: Commit, branch or tag to build (leave empty to build the tag)
         required: false
@@ -25,12 +26,13 @@ on:
       - build.rs
       - packaging/**
       - scripts/install-linux-desktop.sh
+      - scripts/smoke-test.sh
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  group: desktop-${{ github.event.release.tag_name || inputs.tag || inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -98,29 +100,32 @@ jobs:
           tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
           echo "ASSET=$PACKAGE.tar.gz" >> "$GITHUB_ENV"
 
-      # Proves the packaged binary starts and draws: a screenshot of the sample board, rendered
-      # offscreen. Linux gets Mesa's software Vulkan driver, and Windows renders through WARP.
+      # Proves the packaged binaries start, render, export and list MCP tools offline.
+      # Linux gets Mesa's software Vulkan driver, and Windows renders through WARP.
       - name: Install a software Vulkan driver
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-      - name: Render the sample board
+      - name: Smoke test packaged binaries
         run: |
-          cd "$PACKAGE"
-          ./sharpener --screenshot "../screenshot-${{ matrix.suffix }}.png" --demo --size 1280x800
-          ls -l "../screenshot-${{ matrix.suffix }}.png"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            scripts/smoke-test.sh "$PACKAGE/sharpener.exe" "$PACKAGE/sharpener-mcp.exe" smoke-out "${{ matrix.suffix }}"
+          else
+            scripts/smoke-test.sh "$PACKAGE/sharpener" "$PACKAGE/sharpener-mcp" smoke-out "${{ matrix.suffix }}"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.suffix }}
           path: |
             ${{ env.ASSET }}
-            screenshot-${{ matrix.suffix }}.png
+            smoke-out/screenshot-demo-${{ matrix.suffix }}.png
+            smoke-out/screenshot-home-${{ matrix.suffix }}.png
           if-no-files-found: error
           retention-days: 7
 
   attach:
     name: Attach to the release
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
