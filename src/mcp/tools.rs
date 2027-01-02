@@ -32,6 +32,10 @@ clips set height: \"fit-content\" with update_styles.
 (mentionedUserId: \"agent\" finds the ones addressed to agents); get_comment_thread reads one \
 in full. After fixing the design, say what you changed with reply_to_comment_thread and pass \
 resolve: true to close the thread in the same call.
+- Prototypes: get_prototype inspects flows, scroll settings, states, and interactions on a page; \
+set_prototype configures flow start, device preset, scroll behavior, fixed layers, and states; \
+set_prototype_interactions wires click, hover, press, and after-delay actions between frames, \
+overlays, and states.
 - Call finish_working_on_nodes when done.";
 
 fn file_id() -> Value {
@@ -617,6 +621,65 @@ pub fn definitions() -> Vec<Value> {
             "Call when done creating or editing. Saves the project.",
             json!({"nodeIds": ids("Optional nodes you worked on.")}),
             &[],
+            false,
+        ),
+        // ------------------------------------------------------------ prototypes
+        tool(
+            "get_prototype",
+            "Returns prototype flows, device preset, scroll settings, fixed layers, states, and \
+             interactions for a page or for one frame (when nodeId is passed).",
+            json!({
+                "pageId": page_id(),
+                "nodeId": node_id("Optional frame or layer id; returns only its enclosing root frame's flow."),
+            }),
+            &[],
+            true,
+        ),
+        tool(
+            "set_prototype",
+            "Configures prototype settings on a frame (or its enclosing root frame) as one undo \
+             step: flow start, flow name, device preset, scroll behavior, viewport dimensions, \
+             fixed layers, and interactive states with layer overrides.",
+            json!({
+                "pageId": page_id(),
+                "nodeId": node_id("Frame id (or any layer inside the root frame)."),
+                "flowStart": {"type": "boolean", "description": "Mark this frame as a flow starting point."},
+                "exclusiveFlowStart": {"type": "boolean", "description": "Clear flowStart on other root frames when true (default false)."},
+                "flowName": {"type": "string", "description": "Display label for the flow badge."},
+                "device": {
+                    "description": "Preset string (fit-frame, iphone-16, ipad, desktop) or {\"kind\": \"custom\", \"width\": 390, \"height\": 844}."
+                },
+                "scroll": {"type": "string", "enum": ["none", "vertical", "horizontal", "both"]},
+                "viewportWidth": {"type": ["number", "null"], "description": "Optional explicit viewport width in px."},
+                "viewportHeight": {"type": ["number", "null"], "description": "Optional explicit viewport height in px."},
+                "fixedLayerIds": ids("Direct child layer ids that stay fixed while the frame scrolls."),
+                "startState": {"description": "Initial state index or name."},
+                "states": {
+                    "type": "array",
+                    "description": "Interactive states with optional per-layer overrides (x, y, width, height, opacity, radius, fill, visible, text).",
+                    "items": {"type": "object"}
+                },
+            }),
+            &["nodeId"],
+            false,
+        ),
+        tool(
+            "set_prototype_interactions",
+            "Adds, replaces, or clears prototype interactions on a layer as one undo step. \
+             Supports click, hover, press, and after-delay triggers with navigate, back, \
+             open-overlay, close-overlay, and morph actions.",
+            json!({
+                "pageId": page_id(),
+                "nodeId": node_id("Source layer id that owns the interactions."),
+                "state": {"description": "Optional state index or name (default 0)."},
+                "mode": {"type": "string", "enum": ["replace", "add", "clear"], "description": "Default replace."},
+                "interactions": {
+                    "type": "array",
+                    "description": "List of { trigger, action } entries. action.kind is navigate, back, open-overlay, close-overlay, or morph.",
+                    "items": {"type": "object"}
+                },
+            }),
+            &["nodeId"],
             false,
         ),
     ]
