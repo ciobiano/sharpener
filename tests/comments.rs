@@ -634,3 +634,502 @@ fn reply_can_resolve_and_briefs_carry_the_comment() {
         "a plain reply leaves the status alone"
     );
 }
+
+#[test]
+fn mcp_presence_ui_states() {
+    use sharpener::render::frame;
+    use sharpener::ui::UiState;
+    let Some(g) = common::gpu() else { return };
+    let phase = std::env::var("SHARPENER_PHASE").unwrap_or_else(|_| "after".into());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(".artifacts/mcp-agent-presence")
+        .join(&phase);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut e = sharpener::demo::showcase();
+    e.me = Author::person("user:raph", "Raph");
+    let page = e.active_page_id().to_string();
+    let nodes: Vec<NodeId> = e.doc.root.clone();
+    let at = |e: &sharpener::editor::Editor, i: usize, dx: f64, dy: f64| {
+        let r = e.doc.world_rect(nodes[i % nodes.len()]).unwrap();
+        v2(r.x + dx, r.y + dy)
+    };
+    let mut st = UiState {
+        project_name: "Launch plan".into(),
+        save_state: "Saved".into(),
+        ..Default::default()
+    };
+    let size = [1440.0, 900.0];
+    let shot = |name: &str, e: &mut sharpener::editor::Editor, st: &mut UiState| {
+        let img = frame::capture_hovering(g, e, st, size, 2.0, None, |ed| ed.zoom_to_fit());
+        img.save(dir.join(format!("{name}.png"))).unwrap();
+    };
+
+    if phase == "before" {
+        shot("1-agent-tab-empty", &mut e, &mut st);
+        let me = e.me.clone();
+        let p1 = Pin::new(&e.doc, &page, Some(nodes[0]), at(&e, 0, 60.0, 40.0));
+        let t1 = e.comments.add_thread(
+            &me,
+            &p1,
+            Draft::text("@agent loosen the hero line height"),
+            &e.doc,
+            1_000,
+        );
+        let m1 = e.comments.thread(&t1).unwrap().messages[0].id.clone();
+        e.comments.set_pending(&t1, &m1, true);
+        let p2 = Pin::new(&e.doc, &page, nodes.get(1).copied(), at(&e, 1, 30.0, 30.0));
+        let t2 = e.comments.add_thread(
+            &me,
+            &p2,
+            Draft::text("@agent tighten button padding"),
+            &e.doc,
+            2_000,
+        );
+        let m2 = e.comments.thread(&t2).unwrap().messages[0].id.clone();
+        e.comments.set_pending(&t2, &m2, true);
+        shot("2-held-send-bar", &mut e, &mut st);
+    } else {
+        e.mcp_port = Some(29_980);
+        e.comments
+            .connected_agents
+            .push(Author::agent(Some("Antigravity")));
+        let me = e.me.clone();
+        let p1 = Pin::new(&e.doc, &page, Some(nodes[0]), at(&e, 0, 60.0, 40.0));
+        let t1 = e.comments.add_thread(
+            &me,
+            &p1,
+            Draft::text("@agent loosen the hero line height"),
+            &e.doc,
+            1_000,
+        );
+        let m1 = e.comments.thread(&t1).unwrap().messages[0].id.clone();
+        e.comments.set_pending(&t1, &m1, true);
+        let p2 = Pin::new(&e.doc, &page, nodes.get(1).copied(), at(&e, 1, 30.0, 30.0));
+        let t2 = e.comments.add_thread(
+            &me,
+            &p2,
+            Draft::text("@agent tighten button padding"),
+            &e.doc,
+            2_000,
+        );
+        let m2 = e.comments.thread(&t2).unwrap().messages[0].id.clone();
+        e.comments.set_pending(&t2, &m2, true);
+        shot("2-held-send-bar-mcp", &mut e, &mut st);
+
+        // Agent tab with @ autocomplete open (persistent Context so composer keeps focus).
+        e.comments.threads.clear();
+        st.comments.close(&e);
+        {
+            let ctx = egui::Context::default();
+            sharpener::ui::setup_style(&ctx);
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            let ppp = 2.0_f32;
+            let px = [(size[0] * ppp) as u32, (size[1] * ppp) as u32];
+            let mut painter =
+                frame::Painter::new(&g.device, sharpener::render::gpu::OFFSCREEN_FORMAT);
+            let tex = g.target(px);
+            let view = tex.create_view(&Default::default());
+            let mk_input = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(size[0], size[1]),
+                )),
+                viewports: std::iter::once((
+                    egui::ViewportId::ROOT,
+                    egui::ViewportInfo {
+                        native_pixels_per_point: Some(ppp),
+                        ..Default::default()
+                    },
+                ))
+                .collect(),
+                ..Default::default()
+            };
+            let l = frame::layout(&ctx, mk_input(), &mut e, &mut st);
+            painter.paint(
+                &g.device,
+                &g.queue,
+                &view,
+                px,
+                &ctx,
+                l,
+                &e,
+                !st.show_grid_off,
+            );
+            e.zoom_to_fit();
+            let composer_pt = egui::pos2(size[0] - 120.0, size[1] - 58.0);
+            let mut click_input = mk_input();
+            click_input.events = vec![
+                egui::Event::PointerMoved(composer_pt),
+                egui::Event::PointerButton {
+                    pos: composer_pt,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: composer_pt,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            let l = frame::layout(&ctx, click_input, &mut e, &mut st);
+            painter.paint(
+                &g.device,
+                &g.queue,
+                &view,
+                px,
+                &ctx,
+                l,
+                &e,
+                !st.show_grid_off,
+            );
+            let mut type_input = mk_input();
+            type_input.events = vec![egui::Event::Text("@".into())];
+            let l = frame::layout(&ctx, type_input, &mut e, &mut st);
+            painter.paint(
+                &g.device,
+                &g.queue,
+                &view,
+                px,
+                &ctx,
+                l,
+                &e,
+                !st.show_grid_off,
+            );
+            let l = frame::layout(&ctx, mk_input(), &mut e, &mut st);
+            let mut texts_seen = Vec::new();
+            fn walk(s: &egui::epaint::Shape, out: &mut Vec<String>) {
+                match s {
+                    egui::epaint::Shape::Text(t) => out.push(t.galley.text().to_string()),
+                    egui::epaint::Shape::Vec(v) => v.iter().for_each(|x| walk(x, out)),
+                    _ => {}
+                }
+            }
+            for c in &l.output.shapes {
+                walk(&c.shape, &mut texts_seen);
+            }
+            assert!(
+                texts_seen.iter().any(|t| t == "any connected agent"),
+                "expected @agent autocomplete badge: {texts_seen:?}"
+            );
+            assert!(
+                texts_seen.iter().any(|t| t == "live push"),
+                "expected Antigravity live push badge: {texts_seen:?}"
+            );
+            painter.paint(
+                &g.device,
+                &g.queue,
+                &view,
+                px,
+                &ctx,
+                l,
+                &e,
+                !st.show_grid_off,
+            );
+            let img = g.read(&tex);
+            img.save(dir.join("1-agent-tab-mcp-connected.png")).unwrap();
+        }
+
+        st.comments.show_connect_mcp = true;
+        shot("3-connect-mcp-sheet", &mut e, &mut st);
+    }
+}
+
+#[derive(Clone)]
+struct RecordingClient {
+    info: ClientConfig,
+    logs: std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>,
+    customs: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl RecordingClient {
+    fn new(name: &str) -> Self {
+        let mut info = ClientConfig::default();
+        info.client_info.name = name.into();
+        Self {
+            info,
+            logs: Default::default(),
+            customs: Default::default(),
+        }
+    }
+}
+
+impl rmcp::ClientHandler for RecordingClient {
+    fn get_info(&self) -> ClientConfig {
+        self.info.clone()
+    }
+
+    #[allow(deprecated)]
+    async fn on_logging_message(
+        &self,
+        params: rmcp::model::LoggingMessageNotificationParam,
+        _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+    ) {
+        self.logs.lock().unwrap().push(params.logger);
+    }
+
+    async fn on_custom_notification(
+        &self,
+        notification: rmcp::model::CustomNotification,
+        _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+    ) {
+        self.customs.lock().unwrap().push(notification.method);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http_mcp_client_appears_in_mcp_agents_and_leaves_on_disconnect() {
+    let (tx, rx) = std::sync::mpsc::channel::<mcp::Call>();
+    let worker = std::thread::spawn(move || {
+        let mut h = host();
+        mcp::serve_host(&mut h, rx);
+    });
+    let tx = std::sync::Mutex::new(tx);
+    let running = mcp::server::spawn(
+        0,
+        std::sync::Arc::new(move |c| tx.lock().unwrap().send(c).is_ok()),
+    )
+    .unwrap();
+    let handler = RecordingClient::new("gemini-cli");
+    let logs = handler.logs.clone();
+    let customs = handler.customs.clone();
+    let client = handler
+        .serve(rmcp::transport::StreamableHttpClientTransport::from_uri(
+            running.url(),
+        ))
+        .await
+        .unwrap();
+    let connected = running.mentions.connected_agents();
+    assert_eq!(connected.len(), 1, "{connected:?}");
+    assert_eq!(connected[0].id, "agent:gemini-cli");
+    assert_eq!(connected[0].name, "Gemini CLI");
+
+    running.mentions.publish(mcp::mentions::Mention {
+        recipients: vec!["agent:gemini-cli".into()],
+        file_id: None,
+        thread_id: "t1".into(),
+        message_id: "m1".into(),
+        also: Vec::new(),
+        briefs: vec![mcp::mentions::Brief {
+            thread_id: "t1".into(),
+            message_id: "m1".into(),
+            author: "Ann".into(),
+            text: "Make the CTA larger".into(),
+            page: "Page 1".into(),
+            ..Default::default()
+        }],
+    });
+    let mut pushed = false;
+    for _ in 0..80 {
+        let got_log = logs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_deref() == Some("sharpener.comments"));
+        let got_custom = customs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m == mcp::mentions::COMMENT_NOTIFICATION_METHOD);
+        if got_log && got_custom {
+            pushed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        pushed,
+        "expected live HTTP push notifications, got logs={:?}, custom={:?}",
+        *logs.lock().unwrap(),
+        *customs.lock().unwrap()
+    );
+
+    client.cancel().await.unwrap();
+    let mut emptied = false;
+    for _ in 0..40 {
+        if running.mentions.mcp_agents().is_empty()
+            && running.mentions.connected_agents().is_empty()
+        {
+            emptied = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        emptied,
+        "stateful session should unregister on disconnect: mcp={:?}, push={:?}",
+        running.mentions.mcp_agents(),
+        running.mentions.connected_agents()
+    );
+
+    // Stateless 2026-07-28 caller registers via recent_clients with canonical harness casing.
+    let body = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": {"name": "deepseek", "version": "1"},
+                "io.modelcontextprotocol/clientCapabilities": {}
+            }
+        }
+    });
+    let response = reqwest::Client::new()
+        .post(running.url())
+        .header("content-type", "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-method", "tools/list")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    let agents = running.mentions.mcp_agents();
+    assert!(
+        agents
+            .iter()
+            .any(|a| a.id == "agent:deepseek" && a.name == "DeepSeek"),
+        "{agents:?}"
+    );
+    assert!(running.mentions.connected_agents().is_empty());
+    running.stop();
+    let _ = worker.join();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stdio_bridge_registers_client_on_initialize() {
+    let (tx, rx) = std::sync::mpsc::channel::<mcp::Call>();
+    let worker = std::thread::spawn(move || {
+        let mut h = host();
+        mcp::serve_host(&mut h, rx);
+    });
+    let tx = std::sync::Mutex::new(tx);
+    let running = mcp::server::spawn(
+        0,
+        std::sync::Arc::new(move |c| tx.lock().unwrap().send(c).is_ok()),
+    )
+    .unwrap();
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"));
+    cmd.env("SHARPENER_MCP_PORT", running.port.to_string());
+    cmd.env("ANTIGRAVITY_CLI", "1");
+    let handler = RecordingClient::new("rmcp");
+    let logs = handler.logs.clone();
+    let customs = handler.customs.clone();
+    let client = handler
+        .serve(rmcp::transport::TokioChildProcess::new(cmd).unwrap())
+        .await
+        .unwrap();
+    let mut seen = false;
+    for _ in 0..80 {
+        let agents = running.mentions.connected_agents();
+        if agents.iter().any(|a| a.name == "Antigravity") {
+            assert!(
+                !agents.iter().any(|a| a.name == "Rmcp" || a.name == "Agent"),
+                "unexpected generic name in {agents:?}"
+            );
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        seen,
+        "expected Antigravity registered for push on initialize without --claude-channel: push={:?}, mcp={:?}",
+        running.mentions.connected_agents(),
+        running.mentions.mcp_agents()
+    );
+
+    running.mentions.publish(mcp::mentions::Mention {
+        recipients: vec!["agent:antigravity".into()],
+        file_id: None,
+        thread_id: "t2".into(),
+        message_id: "m2".into(),
+        also: Vec::new(),
+        briefs: vec![mcp::mentions::Brief {
+            thread_id: "t2".into(),
+            message_id: "m2".into(),
+            author: "Ann".into(),
+            text: "Tighten the spacing".into(),
+            page: "Page 1".into(),
+            ..Default::default()
+        }],
+    });
+    let mut pushed = false;
+    for _ in 0..80 {
+        let got_log = logs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_deref() == Some("sharpener.comments"));
+        let got_custom = customs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m == mcp::mentions::COMMENT_NOTIFICATION_METHOD);
+        if got_log && got_custom {
+            pushed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        pushed,
+        "expected stdio auto-push notifications, got logs={:?}, custom={:?}",
+        *logs.lock().unwrap(),
+        *customs.lock().unwrap()
+    );
+
+    client.cancel().await.unwrap();
+    running.stop();
+    let _ = worker.join();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mention_bridge_session_does_not_appear_as_generic_mcp_client() {
+    use rmcp::model::{ClientRequest, CustomRequest};
+    let (tx, rx) = std::sync::mpsc::channel::<mcp::Call>();
+    let worker = std::thread::spawn(move || {
+        let mut h = host();
+        mcp::serve_host(&mut h, rx);
+    });
+    let tx = std::sync::Mutex::new(tx);
+    let running = mcp::server::spawn(
+        0,
+        std::sync::Arc::new(move |c| tx.lock().unwrap().send(c).is_ok()),
+    )
+    .unwrap();
+    for client_name in [mcp::mentions::MENTION_BRIDGE_CLIENT, "rmcp"] {
+        let mut config = ClientConfig::default();
+        config.client_info.name = client_name.into();
+        let client = config
+            .serve(rmcp::transport::StreamableHttpClientTransport::from_uri(
+                running.url(),
+            ))
+            .await
+            .unwrap();
+        let req = CustomRequest::new(
+            mcp::mentions::WAIT_METHOD,
+            Some(json!({ "cursor": null, "agentName": "Gemini" })),
+        );
+        let _ = client
+            .send_request(ClientRequest::CustomRequest(req))
+            .await
+            .unwrap();
+        assert!(
+            running
+                .mentions
+                .connected_agents()
+                .iter()
+                .any(|a| a.name == "Gemini"),
+            "{:?}",
+            running.mentions.connected_agents()
+        );
+        assert!(
+            running.mentions.mcp_agents().is_empty(),
+            "mention bridge {client_name} leaked into mcp_agents: {:?}",
+            running.mentions.mcp_agents()
+        );
+        client.cancel().await.unwrap();
+    }
+    running.stop();
+    let _ = worker.join();
+}

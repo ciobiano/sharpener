@@ -313,6 +313,8 @@ pub struct Editor {
     pub project_id: Option<String>,
     /// The project's comment threads (saved in the manifest; changes set `meta_dirty`).
     pub comments: crate::comments::Comments,
+    /// Loopback port of this app's MCP server, if running.
+    pub mcp_port: Option<u16>,
     /// Who comments from this app: set from [`crate::comments::local_author`] by the app.
     pub me: crate::comments::Author,
     /// When comments for agents reach them: set from [`crate::comments::local_delivery`].
@@ -425,6 +427,7 @@ impl Editor {
             clipboard_style: None,
             clipboard_io: None,
             clipboard_written: None,
+            mcp_port: None,
         }
     }
 

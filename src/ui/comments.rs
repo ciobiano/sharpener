@@ -117,6 +117,8 @@ pub struct CommentsUi {
     pub drawn: Vec<(String, Pos2)>,
     /// The conversation is in the workspace sidebar instead of the pin popover.
     docked: bool,
+    /// Show the "Connect an MCP agent" setup sheet.
+    pub show_connect_mcp: bool,
 }
 
 impl CommentsUi {
@@ -437,8 +439,13 @@ pub fn canvas(ctx: &egui::Context, ed: &mut Editor, st: &mut CommentsUi, canvas:
         let at = to_screen(t.world_point(&ed.doc), ed);
         popover(ctx, at, canvas, |ui| thread_view(ui, ed, st, &t, &mut acts));
     }
-    send_bar(ctx, ed, canvas, &mut acts);
-    if !st.docked
+    send_bar(ctx, ed, st, canvas, &mut acts);
+    if st.show_connect_mcp {
+        connect_mcp_modal(ctx, ed, st, canvas);
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            st.show_connect_mcp = false;
+        }
+    } else if !st.docked
         && (st.new.is_some() || st.open.is_some())
         && ctx.input(|i| i.key_pressed(egui::Key::Escape))
     {
@@ -732,7 +739,7 @@ fn new_thread(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi, acts: &mut Vec<
         });
     });
     let focus = std::mem::take(&mut st.focus);
-    let known = ed.comments.mentionable(&ed.me);
+    let autocomplete_known = ed.comments.autocomplete_mentionable(&ed.me);
     let can_attach = ed.project_dir.is_some();
     let me = ed.me.clone();
     let Some(n) = st.new.as_mut() else { return };
@@ -744,7 +751,7 @@ fn new_thread(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi, acts: &mut Vec<
             ComposerOpts {
                 id: Id::new("comment-composer-new"),
                 me: &me,
-                known: &known,
+                known: &autocomplete_known,
                 hint: "Add a comment. Type @ to mention someone",
                 focus,
                 can_attach,
@@ -837,6 +844,7 @@ fn thread_view(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi, t: &Thread, ac
             });
         });
     rule(ui);
+    let autocomplete_known = ed.comments.autocomplete_mentionable(&ed.me);
     let focus = std::mem::take(&mut st.focus);
     let can_attach = ed.project_dir.is_some();
     let me = ed.me.clone();
@@ -848,7 +856,7 @@ fn thread_view(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi, t: &Thread, ac
             ComposerOpts {
                 id: Id::new(("comment-composer", &t.id)),
                 me: &me,
-                known: &known,
+                known: &autocomplete_known,
                 hint: if resolved {
                     "Reply to pick this up again"
                 } else {
@@ -1142,7 +1150,7 @@ fn composer(ui: &mut Ui, ed: &mut Editor, c: &mut Composer, o: ComposerOpts) -> 
     };
     let mut sent = false;
     let mut remove = None;
-    egui::Frame::NONE
+    let frame_rect = egui::Frame::NONE
         .fill(p.field)
         .stroke(Stroke::new(if had_focus { 1.5 } else { 1.0 }, border))
         .corner_radius(theme::CARD_RADIUS)
@@ -1229,66 +1237,93 @@ fn composer(ui: &mut Ui, ed: &mut Editor, c: &mut Composer, o: ComposerOpts) -> 
                     }
                 });
             });
-        });
+        })
+        .response
+        .rect;
     if let Some((at, hits)) = suggestions(&c.text, o.known).filter(|_| had_focus || o.focus) {
         c.pick = c.pick.min(hits.len() - 1);
-        ui.add_space(4.0);
         let mut chosen = None;
-        egui::Frame::NONE
-            .fill(p.popover)
-            .stroke(Stroke::new(1.0, p.separator))
-            .corner_radius(theme::CARD_RADIUS)
-            .inner_margin(4.0)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (i, a) in hits.iter().enumerate() {
-                    let (r, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-                    if resp.hovered() {
-                        c.pick = i;
-                    }
-                    if i == c.pick {
-                        ui.painter().rect_filled(
-                            r,
-                            theme::CONTROL_RADIUS,
-                            theme::accent().gamma_multiply(0.14),
+        let mut draw_list = |ui: &mut Ui| {
+            egui::Frame::NONE
+                .fill(p.popover)
+                .stroke(Stroke::new(1.0, p.separator))
+                .shadow(shadow())
+                .corner_radius(theme::CARD_RADIUS)
+                .inner_margin(4.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (i, a) in hits.iter().enumerate() {
+                        let (r, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                        if resp.hovered() {
+                            c.pick = i;
+                        }
+                        if i == c.pick {
+                            ui.painter().rect_filled(
+                                r,
+                                theme::CONTROL_RADIUS,
+                                theme::accent().gamma_multiply(0.14),
+                            );
+                        }
+                        let av = Rect::from_center_size(
+                            pos2(r.left() + 16.0, r.center().y),
+                            vec2(18.0, 18.0),
                         );
+                        paint_avatar(ui.painter(), av, a, 1.0);
+                        ui.painter().text(
+                            pos2(r.left() + 32.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            &a.name,
+                            theme::medium(theme::BODY),
+                            p.text,
+                        );
+                        let note = if a.id == comments::ANY_AGENT {
+                            if ed.comments.has_any_connected_agent() {
+                                "any connected agent"
+                            } else {
+                                "any agent"
+                            }
+                        } else if let Some(conn) = ed.comments.connection_of(&a.id) {
+                            match conn {
+                                comments::AgentConnection::Push => "live push",
+                                comments::AgentConnection::Mcp => "MCP connected",
+                            }
+                        } else if a.kind == AuthorKind::Agent {
+                            "agent"
+                        } else {
+                            ""
+                        };
+                        ui.painter().text(
+                            pos2(r.right() - 8.0, r.center().y),
+                            Align2::RIGHT_CENTER,
+                            note,
+                            egui::FontId::proportional(theme::SECONDARY),
+                            p.tertiary,
+                        );
+                        if resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            chosen = Some((*a).clone());
+                        }
                     }
-                    let av = Rect::from_center_size(
-                        pos2(r.left() + 16.0, r.center().y),
-                        vec2(18.0, 18.0),
-                    );
-                    paint_avatar(ui.painter(), av, a, 1.0);
-                    ui.painter().text(
-                        pos2(r.left() + 32.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        &a.name,
-                        theme::medium(theme::BODY),
-                        p.text,
-                    );
-                    let note = if a.id == comments::ANY_AGENT {
-                        "any connected agent"
-                    } else if a.kind == AuthorKind::Agent {
-                        "agent"
-                    } else {
-                        ""
-                    };
-                    ui.painter().text(
-                        pos2(r.right() - 8.0, r.center().y),
-                        Align2::RIGHT_CENTER,
-                        note,
-                        egui::FontId::proportional(theme::SECONDARY),
-                        p.tertiary,
-                    );
-                    if resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        chosen = Some((*a).clone());
-                    }
-                }
-            });
+                });
+        };
+        if o.docked {
+            egui::Area::new(o.id.with("mentions"))
+                .order(Order::Foreground)
+                .fade_in(false)
+                .pivot(Align2::LEFT_BOTTOM)
+                .fixed_pos(pos2(frame_rect.left(), frame_rect.top() - 4.0))
+                .show(&ctx, |ui| {
+                    ui.set_width(frame_rect.width());
+                    draw_list(ui);
+                });
+        } else {
+            ui.add_space(4.0);
+            draw_list(ui);
+        }
         if let Some(a) = chosen {
             complete(&ctx, o.id, c, at, &a);
         }
@@ -1420,10 +1455,14 @@ fn route(ed: &mut Editor, thread_id: &str) {
         }),
         Delivery::Hold => {
             ed.comments.set_pending(thread_id, &message_id, true);
-            ed.status = format!(
-                "Kept for {} until you press Send",
-                agent_names(ed, &recipients)
-            );
+            let who = agent_names(ed, &recipients);
+            ed.status = if recipients_connected(ed, &recipients) {
+                format!("Kept for {who} until you press Send")
+            } else if recipients_mcp_connected(ed, &recipients) {
+                format!("Saved for {who}; ready for your agent to read via MCP")
+            } else {
+                format!("Saved for {who}; copy prompt or connect an MCP agent")
+            };
         }
     }
 }
@@ -1439,6 +1478,60 @@ fn recipients_connected(ed: &Editor, recipients: &[String]) -> bool {
                     .iter()
                     .any(|agent| &agent.id == id)
         })
+}
+
+fn recipients_mcp_connected(ed: &Editor, recipients: &[String]) -> bool {
+    !recipients.is_empty()
+        && !ed.comments.mcp_agents.is_empty()
+        && recipients
+            .iter()
+            .all(|id| ed.comments.connection_of(id).is_some())
+}
+
+const GREEN_DOT: Color32 = Color32::from_rgb(72, 177, 96);
+
+/// Build a ready-to-paste prompt describing the pending comments (or open comments when empty).
+pub fn format_agent_prompt(ed: &Editor, pending: &[(String, String)]) -> String {
+    if pending.is_empty() {
+        return "Check open Sharpener comments with list_comment_threads, apply each requested change, and reply with reply_to_comment_thread (resolve: true).".into();
+    }
+    let mut s = if pending.len() == 1 {
+        "Read and apply this Sharpener comment, then reply with reply_to_comment_thread (resolve: true). Call get_comment_thread for attachments or older replies.".to_string()
+    } else {
+        format!(
+            "Read and apply these {} Sharpener comments, then reply in each thread with reply_to_comment_thread (resolve: true). Call get_comment_thread for attachments or older replies.",
+            pending.len()
+        )
+    };
+    for (i, (thread_id, message_id)) in pending.iter().enumerate() {
+        if let Some(b) = crate::mcp::comments::brief(ed, thread_id, message_id) {
+            let place = match (&b.node_name, &b.node_id) {
+                (Some(name), Some(id)) => format!("on \"{name}\" (nodeId {id}) in {}", b.page),
+                (None, Some(id)) => format!("on a deleted layer ({id}) in {}", b.page),
+                _ => format!("on the canvas in {}", b.page),
+            };
+            s.push_str(&format!(
+                "\n\n{}. {place}; commentThreadId {}",
+                i + 1,
+                b.thread_id
+            ));
+            s.push_str(&format!("\n   {}: {}", b.author, b.text));
+            if !b.attachments.is_empty() {
+                s.push_str(&format!("\n   Attached: {}", b.attachments.join(", ")));
+            }
+        } else {
+            s.push_str(&format!(
+                "\n\n{}. commentThreadId {thread_id}, messageId {message_id}",
+                i + 1
+            ));
+        }
+    }
+    s
+}
+
+fn copy_prompt(ctx: &egui::Context, ed: &mut Editor, pending: &[(String, String)]) {
+    ctx.copy_text(format_agent_prompt(ed, pending));
+    ed.status = "Copied prompt for agent".into();
 }
 
 /// What [`send_pending`] did.
@@ -1543,9 +1636,14 @@ fn send_pending(ed: &mut Editor) -> Result<Sent, String> {
     Ok(done)
 }
 
-/// "3 comments waiting for Claude Code · Send", over the top of the canvas while comments
-/// are held back.
-fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>) {
+/// Floating bar over the top of the canvas while comments are waiting for agents.
+fn send_bar(
+    ctx: &egui::Context,
+    ed: &mut Editor,
+    st: &mut CommentsUi,
+    canvas: Rect,
+    acts: &mut Vec<Act>,
+) {
     let pending = ed.comments.pending();
     let n = pending.len();
     if n == 0 {
@@ -1553,7 +1651,10 @@ fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>)
     }
     let recipients = pending_recipients(ed, &pending);
     let who = agent_names(ed, &recipients);
-    let connected = recipients_connected(ed, &recipients);
+    let has_push = !ed.comments.connected_agents.is_empty();
+    let has_mcp = !ed.comments.mcp_agents.is_empty();
+    let push_all = recipients_connected(ed, &recipients);
+    let all_reachable = push_all || recipients_mcp_connected(ed, &recipients);
     egui::Area::new(Id::new("comment-send-bar"))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_TOP)
@@ -1567,53 +1668,285 @@ fn send_bar(ctx: &egui::Context, ed: &Editor, canvas: Rect, acts: &mut Vec<Act>)
                 .corner_radius(theme::PANEL_RADIUS)
                 .inner_margin(egui::Margin {
                     left: 14,
-                    right: 5,
-                    top: 5,
-                    bottom: 5,
+                    right: 6,
+                    top: 6,
+                    bottom: 6,
                 })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
+                        let dot_color = if has_push {
+                            theme::accent()
+                        } else if has_mcp {
+                            GREEN_DOT
+                        } else {
+                            p.tertiary
+                        };
                         let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 4.0, theme::accent());
-                        ui.label(
-                            RichText::new(format!(
-                                "{} waiting for {who}",
-                                plural(n, "comment", "comments")
-                            ))
-                            .font(theme::medium(theme::BODY)),
-                        );
-                        let send = egui::Button::new(
-                            RichText::new("Send")
-                                .font(theme::semibold(theme::BODY))
-                                .color(Color32::WHITE),
-                        )
-                        .fill(theme::accent())
-                        .stroke(Stroke::NONE)
-                        .corner_radius(theme::CONTROL_RADIUS)
-                        .min_size(vec2(64.0, 26.0));
-                        if !connected && !recipients.is_empty() {
+                        ui.painter().circle_filled(r.center(), 4.0, dot_color);
+                        if has_push {
                             ui.label(
-                                RichText::new(if ed.comments.connected_agents.is_empty() {
-                                    "No agent connected"
+                                RichText::new(format!(
+                                    "{} waiting for {who}",
+                                    plural(n, "comment", "comments")
+                                ))
+                                .font(theme::medium(theme::BODY)),
+                            );
+                            if !push_all && !recipients.is_empty() {
+                                ui.label(
+                                    RichText::new(if all_reachable {
+                                        "Some recipients pull-only"
+                                    } else {
+                                        "Some recipients offline"
+                                    })
+                                    .color(p.secondary),
+                                );
+                            }
+                            let copy = egui::Button::new(
+                                RichText::new("Copy prompt")
+                                    .font(theme::medium(theme::BODY))
+                                    .color(p.text),
+                            )
+                            .fill(p.control)
+                            .stroke(Stroke::new(1.0, p.control_border))
+                            .corner_radius(theme::CONTROL_RADIUS)
+                            .min_size(vec2(0.0, 26.0));
+                            if ui.add(copy).clicked() {
+                                copy_prompt(ctx, ed, &pending);
+                            }
+                            let send = egui::Button::new(
+                                RichText::new("Send")
+                                    .font(theme::semibold(theme::BODY))
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(theme::accent())
+                            .stroke(Stroke::NONE)
+                            .corner_radius(theme::CONTROL_RADIUS)
+                            .min_size(vec2(64.0, 26.0));
+                            if ui
+                                .add(send)
+                                .on_hover_text("Offline recipients stay queued")
+                                .clicked()
+                            {
+                                acts.push(Act::SendPending);
+                            }
+                        } else {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} saved for {who}",
+                                    plural(n, "comment", "comments")
+                                ))
+                                .font(theme::medium(theme::BODY)),
+                            );
+                            ui.label(
+                                RichText::new(if has_mcp {
+                                    "Ready via MCP"
                                 } else {
-                                    "Some recipients offline"
+                                    "No agent connected"
                                 })
                                 .color(p.secondary),
                             );
-                        }
-                        if ui
-                            .add_enabled(
-                                !ed.comments.connected_agents.is_empty() || recipients.is_empty(),
-                                send,
+                            let connect = egui::Button::new(
+                                RichText::new(if has_mcp { "Connect" } else { "Connect MCP" })
+                                    .font(theme::medium(theme::BODY))
+                                    .color(p.text),
                             )
-                            .on_hover_text("Offline recipients stay queued")
-                            .on_disabled_hover_text("Comments stay queued until an agent connects")
-                            .clicked()
-                        {
-                            acts.push(Act::SendPending);
+                            .fill(p.control)
+                            .stroke(Stroke::new(1.0, p.control_border))
+                            .corner_radius(theme::CONTROL_RADIUS)
+                            .min_size(vec2(0.0, 26.0));
+                            if ui.add(connect).clicked() {
+                                st.show_connect_mcp = true;
+                            }
+                            let copy = egui::Button::new(
+                                RichText::new("Copy prompt")
+                                    .font(theme::semibold(theme::BODY))
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(theme::accent())
+                            .stroke(Stroke::NONE)
+                            .corner_radius(theme::CONTROL_RADIUS)
+                            .min_size(vec2(0.0, 26.0));
+                            if ui
+                                .add(copy)
+                                .on_hover_text("Copy these comments as a prompt for any MCP agent")
+                                .clicked()
+                            {
+                                copy_prompt(ctx, ed, &pending);
+                            }
                         }
                     });
+                });
+        });
+}
+
+fn agent_status_summary(ed: &Editor) -> (String, bool) {
+    let entries = ed.comments.connected_agent_entries();
+    match entries.as_slice() {
+        [] => ("No agent connected".into(), false),
+        [(a, conn)] => {
+            let mode = match conn {
+                comments::AgentConnection::Push => "Live push",
+                comments::AgentConnection::Mcp => "MCP",
+            };
+            (format!("{} · {mode}", a.name), true)
+        }
+        many => (format!("{} agents connected", many.len()), true),
+    }
+}
+
+fn snippet_box(ui: &mut Ui, ed: &mut Editor, label: &str, text: &str, copy_label: &str) {
+    let p = theme::pal(ui);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .font(theme::medium(theme::SECONDARY))
+                .color(p.secondary),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let btn = egui::Button::new(
+                RichText::new(copy_label)
+                    .font(theme::medium(theme::SECONDARY))
+                    .color(p.text),
+            )
+            .fill(p.control)
+            .stroke(Stroke::new(1.0, p.control_border))
+            .corner_radius(theme::CONTROL_RADIUS)
+            .min_size(vec2(0.0, 22.0));
+            if ui.add(btn).clicked() {
+                ui.ctx().copy_text(text.to_owned());
+                ed.status = format!("Copied {label}");
+            }
+        });
+    });
+    egui::Frame::NONE
+        .fill(p.field)
+        .stroke(Stroke::new(1.0, p.control_border))
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(text)
+                        .monospace()
+                        .size(theme::SECONDARY)
+                        .color(p.text),
+                )
+                .wrap(),
+            );
+        });
+}
+
+fn connect_mcp_modal(ctx: &egui::Context, ed: &mut Editor, st: &mut CommentsUi, canvas: Rect) {
+    let width = 460.0_f32.min((canvas.width() - 32.0).max(280.0));
+    let port = ed.mcp_port.unwrap_or_else(crate::mcp::port);
+    let url = crate::mcp::url(port);
+    let http_json =
+        format!("{{\n  \"mcpServers\": {{\n    \"sharpener\": {{ \"url\": \"{url}\" }}\n  }}\n}}");
+    let stdio_json =
+        "{\n  \"mcpServers\": {\n    \"sharpener\": { \"command\": \"sharpener-mcp\" }\n  }\n}";
+    let override_cmd = "SHARPENER_AGENT_NAME=\"My Agent\" sharpener-mcp";
+    let deliver_cmd = "sharpener-mcp --deliver-mentions MyAgent -- <command>";
+    let entries = ed.comments.connected_agent_entries();
+
+    egui::Area::new(Id::new("connect-mcp-modal"))
+        .order(Order::Foreground)
+        .fade_in(false)
+        .pivot(Align2::CENTER_CENTER)
+        .fixed_pos(canvas.center())
+        .show(ctx, |ui| {
+            let p = theme::pal(ui);
+            egui::Frame::NONE
+                .fill(p.popover)
+                .stroke(Stroke::new(1.0, p.separator))
+                .shadow(shadow())
+                .corner_radius(theme::PANEL_RADIUS)
+                .inner_margin(16.0)
+                .show(ui, |ui| {
+                    ui.set_width(width - 32.0);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Connect an MCP agent")
+                                .font(theme::semibold(theme::DOCUMENT_TITLE))
+                                .color(p.text),
+                        );
+                        ui.add_space(4.0);
+                        let (badge, badge_color) = match ed.mcp_port {
+                            Some(port) => (format!("Listening on :{port}"), GREEN_DOT),
+                            None => ("Server inactive".into(), p.tertiary),
+                        };
+                        tag(ui, &badge, badge_color);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if theme::icon_button(ui, Icon::Close, 22.0, false)
+                                .on_hover_text("Close (Esc)")
+                                .clicked()
+                            {
+                                st.show_connect_mcp = false;
+                            }
+                        });
+                    });
+                    rule(ui);
+                    ui.label(
+                        RichText::new("Connected agents")
+                            .font(theme::semibold(theme::BODY))
+                            .color(p.text),
+                    );
+                    if entries.is_empty() {
+                        ui.label(
+                            RichText::new("No agents connected yet. Sharpener detects the harness or model name and pushes new comments to stateful HTTP and stdio MCP clients.")
+                                .size(theme::SECONDARY)
+                                .color(p.secondary),
+                        );
+                    } else {
+                        for (agent, conn) in &entries {
+                            ui.horizontal(|ui| {
+                                avatar(ui, agent, 20.0);
+                                ui.label(
+                                    RichText::new(&agent.name)
+                                        .font(theme::medium(theme::BODY))
+                                        .color(p.text),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let (label, color) = match conn {
+                                            comments::AgentConnection::Push => {
+                                                ("Live push", theme::accent())
+                                            }
+                                            comments::AgentConnection::Mcp => {
+                                                ("MCP connected", GREEN_DOT)
+                                            }
+                                        };
+                                        tag(ui, label, color);
+                                    },
+                                );
+                            });
+                        }
+                    }
+                    rule(ui);
+                    ui.label(
+                        RichText::new("Setup snippets")
+                            .font(theme::semibold(theme::BODY))
+                            .color(p.text),
+                    );
+                    ui.label(
+                        RichText::new("Both HTTP and stdio MCP clients receive live comment push and automatic harness/model naming.")
+                            .size(theme::SECONDARY)
+                            .color(p.secondary),
+                    );
+                    snippet_box(ui, ed, "HTTP MCP endpoint", &url, "Copy URL");
+                    snippet_box(ui, ed, "HTTP MCP config", &http_json, "Copy JSON");
+                    snippet_box(ui, ed, "Stdio bridge config (auto-detect + live push)", stdio_json, "Copy JSON");
+                    snippet_box(ui, ed, "Override detected name (optional)", override_cmd, "Copy");
+                    snippet_box(
+                        ui,
+                        ed,
+                        "External command push (optional)",
+                        deliver_cmd,
+                        "Copy",
+                    );
                 });
         });
 }
@@ -1732,6 +2065,47 @@ fn apply(ed: &mut Editor, st: &mut CommentsUi, acts: Vec<Act>) {
 pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
     let p = theme::pal(ui);
     let known = ed.comments.mentionable(&ed.me);
+    let autocomplete_known = ed.comments.autocomplete_mentionable(&ed.me);
+    let (status_label, any_connected) = agent_status_summary(ed);
+    egui::Frame::NONE
+        .fill(p.control)
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(
+                    dot.center(),
+                    3.5,
+                    if any_connected { GREEN_DOT } else { p.tertiary },
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(status_label)
+                            .font(theme::medium(theme::SECONDARY))
+                            .color(if any_connected { p.text } else { p.secondary }),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let btn = egui::Button::new(
+                        RichText::new("Connect MCP")
+                            .font(theme::medium(theme::SECONDARY))
+                            .color(p.text),
+                    )
+                    .fill(p.popover)
+                    .stroke(Stroke::new(1.0, p.control_border))
+                    .corner_radius(theme::CONTROL_RADIUS)
+                    .min_size(vec2(0.0, 22.0));
+                    if ui.add(btn).clicked() {
+                        st.show_connect_mcp = !st.show_connect_mcp;
+                    }
+                });
+            });
+        });
+    ui.add_space(6.0);
     let mut threads: Vec<_> = ed
         .comments
         .threads
@@ -1812,16 +2186,23 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
         let plus = theme::icon_button(ui, Icon::Plus, theme::CONTROL_HEIGHT, false)
             .on_hover_text("New agent conversation");
         egui::Popup::menu(&plus).show(|ui| {
-            if ui.button("New conversation").clicked() {
-                start_conversation(ed, st, None);
+            if ui.button("New conversation (@agent)").clicked() {
+                start_conversation(ed, st, Some(comments::ANY_AGENT));
                 ui.close();
             }
-            for agent in &ed.comments.connected_agents {
-                if ui.button(&agent.name).clicked() {
-                    let name = agent.name.clone();
-                    start_conversation(ed, st, Some(&name));
-                    ui.close();
-                    break;
+            let connected = ed.comments.connected_agent_entries();
+            if !connected.is_empty() {
+                ui.separator();
+                for (agent, conn) in connected {
+                    let mode = match conn {
+                        comments::AgentConnection::Push => "Live push",
+                        comments::AgentConnection::Mcp => "MCP",
+                    };
+                    if ui.button(format!("{} · {mode}", agent.name)).clicked() {
+                        start_conversation(ed, st, Some(&agent.name));
+                        ui.close();
+                        break;
+                    }
                 }
             }
         });
@@ -1838,10 +2219,14 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
         .and_then(|id| ed.comments.thread(id))
         .cloned();
     let mut acts = Vec::new();
-    let composer_max = (ui.available_height() * 0.48).max(100.0);
+    let has_pending_bar = thread.as_ref().is_some_and(|t| {
+        ed.comments.connected_agents.is_empty() && t.messages.iter().any(|m| m.pending)
+    });
+    let base_h = if has_pending_bar { 130.0 } else { 100.0 };
+    let composer_max = (ui.available_height() * 0.48).max(base_h);
     egui::Panel::bottom(Id::new("agent-composer"))
-        .default_size(100.0)
-        .size_range(98.0..=composer_max)
+        .default_size(base_h)
+        .size_range(base_h..=composer_max)
         .frame(egui::Frame::NONE)
         .show_separator_line(false)
         .show(ui, |ui| {
@@ -1861,7 +2246,7 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
                             ComposerOpts {
                                 id: Id::new("agent-compose-new"),
                                 me: &me,
-                                known: &known,
+                                known: &autocomplete_known,
                                 hint: "Ask about this design…",
                                 focus,
                                 can_attach,
@@ -1869,37 +2254,65 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
                             },
                         );
                         if sent {
-                            if comments::parse_mentions(&draft.composer.text, &known)
-                                .iter()
-                                .any(|id| {
-                                    known
-                                        .iter()
-                                        .any(|a| &a.id == id && a.kind == AuthorKind::Agent)
-                                })
-                            {
-                                acts.push(Act::Post);
-                            } else {
-                                ed.status =
-                                    "Mention an agent with @ to send this conversation".into();
+                            let has_agent_mention =
+                                comments::parse_mentions(&draft.composer.text, &known)
+                                    .iter()
+                                    .any(|id| {
+                                        known
+                                            .iter()
+                                            .any(|a| &a.id == id && a.kind == AuthorKind::Agent)
+                                    });
+                            if !has_agent_mention {
+                                draft.composer.text = format!("@agent {}", draft.composer.text);
                             }
+                            acts.push(Act::Post);
                         }
-                    } else if let Some(t) = &thread
-                        && composer(
+                    } else if let Some(t) = &thread {
+                        let thread_pending: Vec<(String, String)> = t
+                            .messages
+                            .iter()
+                            .filter(|m| m.pending)
+                            .map(|m| (t.id.clone(), m.id.clone()))
+                            .collect();
+                        if !thread_pending.is_empty() && ed.comments.connected_agents.is_empty() {
+                            ui.horizontal(|ui| {
+                                let label = if ed.comments.has_any_connected_agent() {
+                                    "Saved · Ready via MCP"
+                                } else {
+                                    "Saved for agent"
+                                };
+                                ui.label(
+                                    RichText::new(label)
+                                        .size(theme::SECONDARY)
+                                        .color(p.secondary),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("Copy prompt").clicked() {
+                                            copy_prompt(ui.ctx(), ed, &thread_pending);
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add_space(4.0);
+                        }
+                        if composer(
                             ui,
                             ed,
                             &mut st.reply,
                             ComposerOpts {
                                 id: Id::new(("agent-compose-reply", &t.id)),
                                 me: &me,
-                                known: &known,
+                                known: &autocomplete_known,
                                 hint: "Ask about this design…",
                                 focus,
                                 can_attach,
                                 docked: true,
                             },
-                        )
-                    {
-                        acts.push(Act::Reply(t.id.clone()));
+                        ) {
+                            acts.push(Act::Reply(t.id.clone()));
+                        }
                     }
                 });
         });
@@ -1936,7 +2349,39 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
                 }
             });
     } else {
-        ui.label(RichText::new("Mention an agent with @ to send your message.").color(p.secondary));
+        egui::Frame::NONE
+            .fill(p.control)
+            .corner_radius(theme::CARD_RADIUS)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let (heading, body) = if !ed.comments.connected_agents.is_empty() {
+                    (
+                        "Live push connected",
+                        "Messages sent here go straight to your listening agent. Use @agent to reach any connected agent.",
+                    )
+                } else if !ed.comments.mcp_agents.is_empty() {
+                    (
+                        "MCP agent connected",
+                        "Messages are saved and ready for your agent to read over MCP. You can also copy a prompt at any time.",
+                    )
+                } else {
+                    (
+                        "Connect an MCP agent",
+                        "Write feedback with @agent now, then connect Claude Code, Codex, Gemini, Cursor, Antigravity, DeepSeek, or any MCP client.",
+                    )
+                };
+                ui.label(RichText::new(heading).font(theme::semibold(theme::BODY)));
+                ui.label(
+                    RichText::new(body)
+                        .size(theme::SECONDARY)
+                        .color(p.secondary),
+                );
+                if ui.button("Connect MCP").clicked() {
+                    st.show_connect_mcp = true;
+                }
+            });
     }
     apply(ed, st, acts);
 }
@@ -2086,17 +2531,46 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
         .size(theme::SECONDARY),
     );
     let pending = ed.comments.pending();
-    if !pending.is_empty()
-        && ui
-            .button(format!(
-                "Send {} to {}",
-                plural(pending.len(), "comment", "comments"),
-                agent_names(ed, &pending_recipients(ed, &pending))
-            ))
-            .clicked()
-    {
-        let mut acts = vec![Act::SendPending];
-        apply(ed, st, std::mem::take(&mut acts));
+    if !pending.is_empty() {
+        let names = agent_names(ed, &pending_recipients(ed, &pending));
+        if !ed.comments.connected_agents.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(format!(
+                        "Send {} to {names}",
+                        plural(pending.len(), "comment", "comments"),
+                    ))
+                    .clicked()
+                {
+                    let mut acts = vec![Act::SendPending];
+                    apply(ed, st, std::mem::take(&mut acts));
+                }
+                if ui.button("Copy prompt").clicked() {
+                    copy_prompt(ui.ctx(), ed, &pending);
+                }
+            });
+        } else {
+            ui.label(
+                RichText::new(if !ed.comments.mcp_agents.is_empty() {
+                    format!("Saved and ready for {names} via MCP")
+                } else {
+                    format!(
+                        "{} saved for {names}",
+                        plural(pending.len(), "comment", "comments")
+                    )
+                })
+                .color(p.secondary)
+                .size(theme::SECONDARY),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Copy prompt for agent").clicked() {
+                    copy_prompt(ui.ctx(), ed, &pending);
+                }
+                if ui.button("Connect MCP").clicked() {
+                    st.show_connect_mcp = true;
+                }
+            });
+        }
     }
     ui.add_space(6.0);
     let mut threads: Vec<(usize, &Thread)> = ed
@@ -2624,5 +3098,37 @@ mod tests {
         assert!(suggestions("mail@ann", &known).is_none());
         assert_eq!(suggestions("@", &known).unwrap().1.len(), 3);
         assert!(suggestions("@Ann", &known).is_none(), "already complete");
+    }
+
+    #[test]
+    fn format_agent_prompt_lists_pending_comment_details() {
+        let mut ed = Editor::default();
+        assert!(format_agent_prompt(&ed, &[]).contains("list_comment_threads"));
+        let node = ed.add_node(
+            crate::model::Node::new(
+                crate::model::NodeId(0),
+                crate::model::NodeKind::Rect,
+                crate::geom::Rect::new(0.0, 0.0, 100.0, 40.0),
+            ),
+            None,
+        );
+        let page = ed.active_page_id().to_string();
+        let pin = Pin::new(&ed.doc, &page, Some(node), crate::geom::v2(10.0, 10.0));
+        let me = ed.me.clone();
+        let tid = ed.comments.add_thread(
+            &me,
+            &pin,
+            Draft::text("@agent widen this button"),
+            &ed.doc,
+            1_000,
+        );
+        let mid = ed.comments.thread(&tid).unwrap().messages[0].id.clone();
+        ed.comments.set_pending(&tid, &mid, true);
+        let prompt = format_agent_prompt(&ed, &[(tid.clone(), mid)]);
+        assert!(prompt.contains(&tid), "{prompt}");
+        assert!(prompt.contains("nodeId"), "{prompt}");
+        assert!(prompt.contains("Page 1"), "{prompt}");
+        assert!(prompt.contains(&me.name), "{prompt}");
+        assert!(prompt.contains("widen this button"), "{prompt}");
     }
 }

@@ -945,6 +945,7 @@ impl App {
         self.ed.tick(now);
         if let Some(mentions) = &self.mentions {
             self.ed.comments.connected_agents = mentions.connected_agents();
+            self.ed.comments.mcp_agents = mentions.mcp_agents();
         }
         let Some(g) = self.gfx.as_mut() else { return };
         let input = g.egui.take_egui_input(&g.window);
@@ -1841,6 +1842,7 @@ impl Windows {
         app.tab_id = self.next_tab_id;
         self.next_tab_id += 1;
         app.mentions = self.mcp.as_ref().map(|(_, server)| server.mentions.clone());
+        app.ed.mcp_port = self.mcp.as_ref().map(|(_, server)| server.port);
         app
     }
 
