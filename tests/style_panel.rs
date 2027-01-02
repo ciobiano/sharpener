@@ -1145,3 +1145,247 @@ fn rotation_controls_rotate_single_and_mixed_selection() {
         img.save(dir.join("style-panel-rotation.png")).unwrap();
     }
 }
+
+fn rect_with_shadow_and_filter() -> Editor {
+    use sharpener::model::Filter;
+    let mut n = rect(8.0);
+    n.style.shadows = vec![Shadow {
+        y: 4.0,
+        blur: 12.0,
+        ..Shadow::default()
+    }];
+    n.style.filters = vec![Filter::default()];
+    doc_with(vec![n]).0
+}
+
+#[test]
+fn capture_accordions_and_dropdowns() {
+    let Some(g) = gpu() else { return };
+    let phase = std::env::var("SHARPENER_PHASE").unwrap_or_else(|_| "after".into());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(".artifacts/accordions-and-dropdowns")
+        .join(&phase);
+    std::fs::create_dir_all(&dir).unwrap();
+    let save_crop = |img: image::RgbaImage, name: &str, h: u32| {
+        let ch = h.min(img.height());
+        let cropped = image::imageops::crop_imm(&img, 0, 0, img.width(), ch).to_image();
+        cropped.save(dir.join(name)).unwrap();
+    };
+
+    // 1. Populated Shadow + Filters panel (dark).
+    {
+        let mut p = Panel::new(rect_with_shadow_and_filter());
+        let out = p.settle();
+        let img = capture_sized(g, &p, out, W, H);
+        save_crop(img, "panel-shadow-filters-dark.png", 980);
+    }
+    // 2. Open Blend mode dropdown (dark).
+    {
+        let mut p = Panel::new(rect_with_shadow_and_filter());
+        let out = p.settle();
+        let trigger = texts(&out, "Normal")[0];
+        p.click(trigger);
+        let out = p.settle();
+        let img = capture_sized(g, &p, out, W, H);
+        save_crop(img, "dropdown-blend-dark.png", 980);
+    }
+    // 3. Open Filters kind dropdown (dark).
+    {
+        let mut p = Panel::new(rect_with_shadow_and_filter());
+        let out = p.settle();
+        let trigger = *texts(&out, "Blur").last().unwrap();
+        p.click(trigger);
+        let out = p.settle();
+        let img = capture_sized(g, &p, out, W, H);
+        save_crop(img, "dropdown-filters-dark.png", 1080);
+    }
+    // 4. Open Font family dropdown (dark).
+    {
+        let mut p = Panel::new(plain_text_editor());
+        let out = p.settle();
+        let trigger = texts(&out, "Inter")[0];
+        p.click(trigger);
+        let out = p.settle();
+        let img = capture_sized(g, &p, out, W, H);
+        save_crop(img, "dropdown-font-dark.png", 980);
+    }
+    if phase == "after" {
+        for (light, name) in [
+            (false, "accordion-collapsed-and-open-dark.png"),
+            (true, "accordion-collapsed-and-open-light.png"),
+        ] {
+            let mut p = Panel::new(rect_with_shadow_and_filter());
+            if light {
+                p.ctx.set_theme(egui::ThemePreference::Light);
+            }
+            click_title(&mut p, "Shadow");
+            let out = p.settle();
+            let img = capture_sized(g, &p, out, W, H);
+            save_crop(img, name, 900);
+        }
+    }
+}
+
+#[test]
+fn populated_accordions_collapse_reopen_and_animate() {
+    let (ed, ids) = doc_with(vec![
+        rect_with_shadow_and_filter()
+            .doc
+            .get(rect_with_shadow_and_filter().selection[0])
+            .unwrap()
+            .clone(),
+    ]);
+    let mut p = Panel::new(ed);
+    p.ctx.all_styles_mut(|s| s.animation_time = 0.18);
+    let out = p.settle();
+    let filters_open_y = texts(&out, "Filters")[0].y;
+    assert_eq!(texts(&out, "Box shadow").len(), 1);
+    assert!(texts(&out, "1 shadow").is_empty());
+
+    // Click Shadow title to collapse and sample a mid-transition frame (50ms < 180ms).
+    let shadow_pos = texts(&out, "Shadow")[0];
+    p.frame(vec![Event::PointerMoved(shadow_pos)]);
+    p.frame(vec![Event::PointerButton {
+        pos: shadow_pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    }]);
+    let mid = p.frame(vec![Event::PointerButton {
+        pos: shadow_pos,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    let mid2 = p.frame(vec![]);
+    let filters_mid_y = texts(&mid2, "Filters")[0].y;
+    let _ = mid;
+    // Settle completely closed.
+    let mut closed = mid2;
+    for _ in 0..8 {
+        closed = p.frame(vec![]);
+    }
+    let filters_closed_y = texts(&closed, "Filters")[0].y;
+    assert!(
+        filters_closed_y < filters_open_y - 40.0,
+        "Filters moves up after Shadow collapses: open={filters_open_y}, closed={filters_closed_y}"
+    );
+    assert!(
+        filters_mid_y < filters_open_y && filters_mid_y > filters_closed_y,
+        "expected animated midpoint: open={filters_open_y}, mid={filters_mid_y}, closed={filters_closed_y}"
+    );
+    assert!(texts(&closed, "Box shadow").is_empty());
+    assert_eq!(texts(&closed, "1 shadow").len(), 1);
+
+    // Clicking Shadow title again reopens it cleanly.
+    p.click(texts(&closed, "Shadow")[0]);
+    let mut reopened = p.frame(vec![]);
+    for _ in 0..8 {
+        reopened = p.frame(vec![]);
+    }
+    assert_eq!(texts(&reopened, "Box shadow").len(), 1);
+    assert!(texts(&reopened, "1 shadow").is_empty());
+
+    // Collapse Filters and verify summary + reopen.
+    p.click(texts(&reopened, "Filters")[0]);
+    let mut f_closed = p.frame(vec![]);
+    for _ in 0..8 {
+        f_closed = p.frame(vec![]);
+    }
+    assert_eq!(texts(&f_closed, "1 filter").len(), 1);
+    assert_eq!(
+        texts(&f_closed, "Blur").len(),
+        1,
+        "only Shadow's Blur label remains"
+    );
+    p.click(texts(&f_closed, "Filters")[0]);
+    let mut f_open = p.frame(vec![]);
+    for _ in 0..8 {
+        f_open = p.frame(vec![]);
+    }
+    assert!(texts(&f_open, "1 filter").is_empty());
+    assert!(texts(&f_open, "Blur").len() >= 2);
+
+    // Clicking + on a collapsed Shadow section adds a shadow and forces it open.
+    p.click(texts(&f_open, "Shadow")[0]);
+    let mut s_closed = p.frame(vec![]);
+    for _ in 0..8 {
+        s_closed = p.frame(vec![]);
+    }
+    assert_eq!(texts(&s_closed, "1 shadow").len(), 1);
+    let sy = texts(&s_closed, "Shadow")[0].y;
+    let plus = Pos2::new(W - 14.0, sy);
+    p.click(plus);
+    let mut after_plus = p.frame(vec![]);
+    for _ in 0..8 {
+        after_plus = p.frame(vec![]);
+    }
+    assert_eq!(p.ed.doc.get(ids[0]).unwrap().style.shadows.len(), 2);
+    assert!(texts(&after_plus, "Box shadow").len() >= 2);
+}
+
+#[test]
+fn dropdown_foundation_uses_concentric_geometry_and_roomy_rows() {
+    use sharpener::theme;
+    use sharpener::ui::dropdown;
+
+    assert_eq!(
+        theme::MENU_RADIUS,
+        theme::MENU_ITEM_RADIUS + theme::MENU_PADDING as u8
+    );
+    assert_eq!(theme::MENU_PADDING, 6);
+    assert_eq!(theme::MENU_ITEM_RADIUS, 6);
+    assert_eq!(theme::MENU_RADIUS, 12);
+    assert_eq!(dropdown::ROW_H, 28.0);
+    assert_eq!(dropdown::ROW_PAD_X, 10.0);
+
+    let ctx = egui::Context::default();
+    sharpener::ui::setup_style(&ctx);
+    for th in [egui::Theme::Light, egui::Theme::Dark] {
+        let style = ctx.style_of(th);
+        assert_eq!(style.animation_time, 0.18);
+        assert_eq!(style.spacing.menu_margin, egui::Margin::same(6));
+        assert_eq!(
+            style.visuals.menu_corner_radius,
+            egui::CornerRadius::same(12)
+        );
+    }
+
+    let mut p = Panel::new(rect_with_shadow_and_filter());
+    let out = p.settle();
+    let trigger = texts(&out, "Normal")[0];
+    p.click(trigger);
+    let open = p.settle();
+    fn find_menu_rect(shapes: &[egui::epaint::ClippedShape]) -> Option<egui::epaint::RectShape> {
+        fn walk(s: &egui::epaint::Shape, found: &mut Option<egui::epaint::RectShape>) {
+            match s {
+                egui::epaint::Shape::Rect(r)
+                    if r.corner_radius == egui::CornerRadius::same(theme::MENU_RADIUS)
+                        && r.rect.width() >= dropdown::MIN_W - 1.0 =>
+                {
+                    *found = Some(r.clone());
+                }
+                egui::epaint::Shape::Vec(v) => v.iter().for_each(|x| walk(x, found)),
+                _ => {}
+            }
+        }
+        let mut found = None;
+        for c in shapes {
+            walk(&c.shape, &mut found);
+        }
+        found
+    }
+    let menu = find_menu_rect(&open.shapes).expect("open menu uses concentric MENU_RADIUS");
+    assert!(menu.rect.width() >= dropdown::MIN_W - 1.0);
+    let multiply = texts(&open, "Multiply")[0];
+    p.click(multiply);
+    let after = p.settle();
+    assert_eq!(
+        p.ed.doc.get(p.ed.selection[0]).unwrap().style.blend,
+        sharpener::model::BlendMode::Multiply
+    );
+    assert!(
+        find_menu_rect(&after.shapes).is_none(),
+        "picking closes menu"
+    );
+}

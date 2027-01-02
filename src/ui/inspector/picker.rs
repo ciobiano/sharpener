@@ -11,7 +11,7 @@ use crate::mcp::{css, tokens as mcp_tokens};
 use crate::model::{Node, NodeId};
 use crate::theme;
 use crate::tokens::{self, TokenType};
-use egui::{RichText, Ui};
+use egui::Ui;
 
 enum Pick {
     Link(String),
@@ -19,62 +19,107 @@ enum Pick {
 }
 
 /// The tokens of type `kind`, with `current` ticked, and an Unlink item when `linked`.
-fn menu(
-    ui: &mut Ui,
+fn show_menu(
+    ui: &Ui,
+    trigger: &egui::Response,
     ed: &Editor,
     kind: TokenType,
     current: Option<&str>,
     linked: bool,
 ) -> Option<Pick> {
     let mut out = None;
-    ui.set_min_width(180.0);
-    let list: Vec<_> = ed.tokens.iter().filter(|t| t.kind == kind).collect();
-    if list.is_empty() {
-        ui.label(
-            RichText::new(format!(
-                "No {} tokens yet. Deselect everything to add them in the Tokens section.",
-                kind.as_str()
-            ))
-            .size(theme::SECONDARY)
-            .color(theme::pal(ui).secondary),
-        );
-    }
-    for t in list {
-        let value = ed.tokens.resolve(&t.name).unwrap_or_else(|e| e);
-        let on = current == Some(t.name.as_str());
-        let r = ui
-            .horizontal(|ui| {
-                if kind == TokenType::Color {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                    if let Some(c) = css::color(&value) {
-                        super::paint_swatch(
-                            ui.painter(),
-                            rect,
-                            c,
-                            2.0,
-                            theme::pal(ui).control_border,
+    let mut unlink = false;
+    let body_pick = crate::ui::dropdown::Dropdown::new(trigger)
+        .min_width(216.0)
+        .show_skeleton(
+            ui,
+            |_| {},
+            |m| {
+                let mut picked = None;
+                let list: Vec<_> = ed.tokens.iter().filter(|t| t.kind == kind).collect();
+                if list.is_empty() {
+                    m.empty(&format!(
+                        "No {} tokens yet. Deselect everything to add them in the Tokens section.",
+                        kind.as_str()
+                    ));
+                }
+                for t in list {
+                    let value = ed.tokens.resolve(&t.name).unwrap_or_else(|e| e);
+                    let on = current == Some(t.name.as_str());
+                    let p = theme::pal(m.ui());
+                    let (resp, _) = m.custom_row(on, |ui, content| {
+                        let mut x = content.left();
+                        let check_rect = egui::Rect::from_center_size(
+                            egui::pos2(
+                                x + crate::ui::dropdown::CHECK_SLOT * 0.5,
+                                content.center().y,
+                            ),
+                            egui::Vec2::splat(crate::ui::dropdown::CHECK_SLOT),
                         );
+                        if on {
+                            crate::ui::dropdown::paint_check(ui.painter(), check_rect, p.text);
+                        }
+                        x = check_rect.right() + 6.0;
+                        if kind == TokenType::Color {
+                            let sw = egui::Rect::from_center_size(
+                                egui::pos2(x + 6.0, content.center().y),
+                                egui::vec2(12.0, 12.0),
+                            );
+                            if let Some(c) = css::color(&value) {
+                                super::paint_swatch(ui.painter(), sw, c, 2.0, p.control_border);
+                            }
+                            x = sw.right() + 8.0;
+                        }
+                        let vg = ui.painter().layout_no_wrap(
+                            value.clone(),
+                            egui::FontId::monospace(theme::SECONDARY),
+                            p.secondary,
+                        );
+                        let max_name_w = (content.right() - vg.size().x - 10.0 - x).max(40.0);
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            t.name.clone(),
+                            egui::FontId::monospace(theme::BODY),
+                            p.text,
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(max_name_w);
+                        let ng = ui.painter().layout_job(job);
+                        ui.painter().galley(
+                            egui::pos2(x, content.center().y - ng.size().y * 0.5),
+                            ng,
+                            p.text,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(
+                                content.right() - vg.size().x,
+                                content.center().y - vg.size().y * 0.5,
+                            ),
+                            vg,
+                            p.secondary,
+                        );
+                    });
+                    if resp.clicked() {
+                        if !on {
+                            picked = Some(Pick::Link(t.name.clone()));
+                        }
+                        m.close();
                     }
                 }
-                let r = ui.selectable_label(on, RichText::new(&t.name).monospace());
-                ui.label(RichText::new(&value).monospace().weak());
-                r
-            })
-            .inner;
-        if r.clicked() && !on {
-            out = Some(Pick::Link(t.name.clone()));
-        }
-    }
-    if linked {
-        ui.separator();
-        if ui
-            .button("Unlink")
-            .on_hover_text("Keep the current value without the token")
-            .clicked()
-        {
-            out = Some(Pick::Unlink);
-        }
+                picked
+            },
+            |m| {
+                if linked {
+                    m.separator();
+                    if m.action("Unlink") {
+                        unlink = true;
+                    }
+                }
+            },
+        )
+        .flatten();
+    if unlink {
+        out = Some(Pick::Unlink);
+    } else if body_pick.is_some() {
+        out = body_pick;
     }
     out
 }
@@ -144,18 +189,14 @@ pub(super) fn field(
                     p.text,
                 );
             let resp = resp.on_hover_text(format!("{} = {}", r.raw, r.applied));
-            egui::Popup::menu(&resp)
-                .show(|ui| menu(ui, ed, kind, name, true))
-                .and_then(|i| i.inner)
+            show_menu(ui, &resp, ed, kind, name, true)
         }
         None => {
             let inner_w = (total_width - ACTION_W - GAP).max(32.0);
             field(ui, ed, inner_w);
             let resp = theme::icon_button(ui, theme::Icon::Diamond, ACTION_W, false)
                 .on_hover_text("Use a design token");
-            egui::Popup::menu(&resp)
-                .show(|ui| menu(ui, ed, kind, None, false))
-                .and_then(|i| i.inner)
+            show_menu(ui, &resp, ed, kind, None, false)
         }
     };
     match pick {

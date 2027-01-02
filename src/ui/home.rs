@@ -272,17 +272,17 @@ pub fn draw(
                                     super::workspace::disclosure_button(ui, RichText::new(sort))
                                         .min_size(egui::vec2(0.0, theme::CONTROL_HEIGHT)),
                                 );
-                                egui::Popup::menu(&sort).show(|ui| {
-                                    for (by_name, label) in [(false, "Last edited"), (true, "Name")]
-                                    {
-                                        if ui
-                                            .selectable_value(&mut hv.sort_by_name, by_name, label)
-                                            .clicked()
+                                super::dropdown::Dropdown::new(&sort)
+                                    .auto_width()
+                                    .show(ui, |m| {
+                                        for (by_name, label) in
+                                            [(false, "Last edited"), (true, "Name")]
                                         {
-                                            ui.close();
+                                            if m.option(hv.sort_by_name == by_name, label) {
+                                                hv.sort_by_name = by_name;
+                                            }
                                         }
-                                    }
-                                });
+                                    });
                             }
                         });
                         ui.add_space(theme::SECTION_GAP);
@@ -592,10 +592,12 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         let more = theme::icon_button(&mut menu_ui, Icon::More, 20.0, false).on_hover_text("More");
-        egui::Popup::menu(&more).show(|ui| card_menu(ui, hv, e));
+        super::dropdown::Dropdown::new(&more)
+            .auto_width()
+            .show(&menu_ui, |m| card_menu(m, hv, e));
     }
     let response = card.response;
-    response.context_menu(|ui| card_menu(ui, hv, e));
+    response.context_menu(|ui| super::dropdown::MenuUi::inside_ui(ui, |m| card_menu(m, hv, e)));
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &e.manifest.name)
     });
@@ -612,29 +614,25 @@ fn project_card(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
     }
 }
 
-fn card_menu(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
-    if ui.button("Open").clicked() {
+fn card_menu(m: &mut super::dropdown::MenuUi<'_>, hv: &mut HomeView, e: &Entry) {
+    if m.action("Open") {
         hv.actions.push(HomeAction::Open(e.dir.clone()));
-        ui.close();
     }
-    if ui.button("Open in New Window").clicked() {
+    if m.action("Open in New Window") {
         hv.actions.push(HomeAction::OpenInNewWindow(e.dir.clone()));
-        ui.close();
     }
     let draft = hv.organization.locations.get(&e.manifest.id) == Some(&HomeLocation::Draft);
-    ui.menu_button("Move to", |ui| {
-        if ui.button("Drafts").clicked() {
+    m.submenu("Move to", |sub| {
+        if sub.action("Drafts") {
             hv.actions
                 .push(HomeAction::MoveProject(e.manifest.id.clone(), None));
-            ui.close();
         }
         for folder in &hv.organization.folders {
-            if ui.button(folder).clicked() {
+            if sub.action(folder) {
                 hv.actions.push(HomeAction::MoveProject(
                     e.manifest.id.clone(),
                     Some(folder.clone()),
                 ));
-                ui.close();
             }
         }
     });
@@ -644,24 +642,20 @@ fn card_menu(ui: &mut Ui, hv: &mut HomeView, e: &Entry) {
         } else {
             "Add to Resources"
         };
-        if ui.button(label).clicked() {
+        if m.action(label) {
             hv.actions
                 .push(HomeAction::ToggleResource(e.manifest.id.clone()));
-            ui.close();
         }
     }
-    if ui.button("Rename").clicked() {
+    if m.action("Rename") {
         hv.renaming = Some((e.dir.clone(), e.manifest.name.clone()));
-        ui.close();
     }
-    if ui.button("Duplicate").clicked() {
+    if m.action("Duplicate") {
         hv.actions.push(HomeAction::Duplicate(e.dir.clone()));
-        ui.close();
     }
-    ui.separator();
-    if ui.button("Move to Trash").clicked() {
+    m.separator();
+    if m.action("Move to Trash") {
         hv.actions.push(HomeAction::Trash(e.dir.clone()));
-        ui.close();
     }
 }
 
@@ -690,14 +684,14 @@ fn trash_grid(ui: &mut Ui, hv: &mut HomeView) {
                     let thumb = thumb.is_file().then_some(thumb);
                     let resp = card_frame(ui, hv, thumb.as_deref(), egui::Sense::click());
                     resp.context_menu(|ui| {
-                        if ui.button("Restore").clicked() {
-                            hv.actions.push(HomeAction::Restore(e.dir.clone()));
-                            ui.close();
-                        }
-                        if ui.button("Delete Permanently").clicked() {
-                            hv.actions.push(HomeAction::DeleteForever(e.dir.clone()));
-                            ui.close();
-                        }
+                        super::dropdown::MenuUi::inside_ui(ui, |m| {
+                            if m.action("Restore") {
+                                hv.actions.push(HomeAction::Restore(e.dir.clone()));
+                            }
+                            if m.action("Delete Permanently") {
+                                hv.actions.push(HomeAction::DeleteForever(e.dir.clone()));
+                            }
+                        });
                     });
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {

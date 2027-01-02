@@ -26,6 +26,10 @@ pub const THUMB_RADIUS: u8 = 3;
 pub const TRACK_RADIUS: u8 = 6;
 pub const CARD_RADIUS: u8 = 8;
 pub const PANEL_RADIUS: u8 = 12;
+// Dropdown menus keep exact concentricity: outer radius = inner item radius + shell padding.
+pub const MENU_PADDING: i8 = 6;
+pub const MENU_ITEM_RADIUS: u8 = 6;
+pub const MENU_RADIUS: u8 = MENU_ITEM_RADIUS + MENU_PADDING as u8;
 pub const TAB_INSET: f32 = 2.0;
 pub const CONTROL_HEIGHT: f32 = 32.0;
 pub const COMPACT_ROW_HEIGHT: f32 = 28.0;
@@ -219,13 +223,11 @@ fn style_for(s: &mut egui::Style, dark: bool) {
         (T::Monospace, FontId::monospace(BODY)),
     ]
     .into();
-    if dark {
-        s.animation_time = 0.22;
-    }
+    s.animation_time = 0.18;
     s.spacing.item_spacing = vec2(ICON_GAP, ROW_GAP);
     s.spacing.button_padding = vec2(8.0, 4.0);
     s.spacing.interact_size = vec2(COMPACT_ROW_HEIGHT, COMPACT_ROW_HEIGHT);
-    s.spacing.menu_margin = egui::Margin::same(4);
+    s.spacing.menu_margin = egui::Margin::same(MENU_PADDING);
     s.spacing.window_margin = egui::Margin::same(12);
     s.spacing.scroll = egui::style::ScrollStyle {
         bar_width: 7.0,
@@ -249,7 +251,7 @@ fn style_for(s: &mut egui::Style, dark: bool) {
     v.text_edit_bg_color = Some(p.field);
     v.window_stroke = Stroke::new(1.0, p.control_border);
     v.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
-    v.menu_corner_radius = CornerRadius::same(PANEL_RADIUS);
+    v.menu_corner_radius = CornerRadius::same(MENU_RADIUS);
     v.window_shadow = Shadow {
         offset: [0, 8],
         blur: 28,
@@ -257,10 +259,10 @@ fn style_for(s: &mut egui::Style, dark: bool) {
         color: Color32::from_black_alpha(if dark { 110 } else { 40 }),
     };
     v.popup_shadow = Shadow {
-        offset: [0, 4],
-        blur: 16,
+        offset: [0, 6],
+        blur: 20,
         spread: 0,
-        color: Color32::from_black_alpha(if dark { 90 } else { 30 }),
+        color: Color32::from_black_alpha(if dark { 110 } else { 36 }),
     };
     v.selection.bg_fill = p.primary;
     v.selection.stroke = Stroke::new(1.0, p.primary_text);

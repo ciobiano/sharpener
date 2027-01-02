@@ -2,7 +2,7 @@
 
 use super::{
     add_remove, apply, caption, color_chip, combo, grid_row, icon_btn, num_field, row, row_main_w,
-    section_header, split_cols, visibility,
+    split_cols, visibility,
 };
 use crate::editor::Editor;
 use crate::model::{Color, Node, NodeId, NodeKind, Shadow, TextStroke};
@@ -25,39 +25,58 @@ pub(super) fn text_stroke_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], 
             t.visible = true;
         });
     };
-    section_header(ui, "Text stroke", |ui| {
-        if t.is_some() {
-            if add_remove(ui, false, "Remove text stroke") {
-                apply(ed, "text stroke", ids, |n| n.style.text_stroke = None);
+    let id = ui.id().with(("inspector-fold", "selected-text-stroke"));
+    let mut add = false;
+    let mut remove = false;
+    let (title_clicked, open) = super::accordion_header(
+        ui,
+        id,
+        "Text stroke",
+        t.is_none(),
+        true,
+        false,
+        t.map(|t| format!("{}px", super::num_text(t.width, false)))
+            .as_deref(),
+        |ui| {
+            if t.is_some() {
+                remove = add_remove(ui, false, "Remove text stroke");
+            } else {
+                add = add_remove(ui, true, "Add text stroke");
             }
-        } else if add_remove(ui, true, "Add text stroke") {
-            apply(ed, "text stroke", ids, |n| {
-                n.style.text_stroke = Some(TextStroke::default())
-            });
-        }
-    });
+        },
+    );
+    if remove {
+        apply(ed, "text stroke", ids, |n| n.style.text_stroke = None);
+    } else if add || title_clicked {
+        ui.data_mut(|d| d.insert_temp(id, true));
+        apply(ed, "text stroke", ids, |n| {
+            n.style.text_stroke = Some(TextStroke::default())
+        });
+    }
     let Some(t) = t else { return };
-    grid_row(ui, |ui| {
-        let w = row_main_w(ui, 1);
-        if let Some(c) = color_chip(ui, ed, t.color, w, None).color {
-            set(ed, &|t| t.color = c);
-        }
-        if visibility(ui, t.visible) {
-            apply(ed, "text stroke", ids, |n| {
-                if let Some(t) = &mut n.style.text_stroke {
-                    t.visible = !t.visible;
-                }
-            });
-        }
-    });
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        if let Some(v) = num_field(ui, ed, "Width", t.width, 0.1, 0.0..=500.0, w1) {
-            set(ed, &|t| t.width = v);
-        }
-        if let Some(v) = combo(ui, "text-stroke-order", t.above_fill, &ORDER, w2) {
-            set(ed, &|t| t.above_fill = v);
-        }
+    super::animated_body(ui, id, open || add, |ui| {
+        grid_row(ui, |ui| {
+            let w = row_main_w(ui, 1);
+            if let Some(c) = color_chip(ui, ed, t.color, w, None).color {
+                set(ed, &|t| t.color = c);
+            }
+            if visibility(ui, t.visible) {
+                apply(ed, "text stroke", ids, |n| {
+                    if let Some(t) = &mut n.style.text_stroke {
+                        t.visible = !t.visible;
+                    }
+                });
+            }
+        });
+        grid_row(ui, |ui| {
+            let [w1, w2] = split_cols::<2>(ui.available_width());
+            if let Some(v) = num_field(ui, ed, "Width", t.width, 0.1, 0.0..=500.0, w1) {
+                set(ed, &|t| t.width = v);
+            }
+            if let Some(v) = combo(ui, "text-stroke-order", t.above_fill, &ORDER, w2) {
+                set(ed, &|t| t.above_fill = v);
+            }
+        });
     });
 }
 

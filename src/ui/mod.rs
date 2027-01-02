@@ -2,6 +2,7 @@
 //! projects home screen.
 
 pub mod comments;
+pub mod dropdown;
 pub mod home;
 pub mod inspector;
 pub mod library;
@@ -220,36 +221,31 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
     canvas
 }
 
-fn menu_item(ui: &mut Ui, ed: &mut Editor, label: &str, action: Action) {
-    if ui
-        .add(egui::Button::new(label).shortcut_text(shortcuts::chord_text(action)))
-        .clicked()
-    {
+fn menu_item(m: &mut dropdown::MenuUi<'_>, ed: &mut Editor, label: &str, action: Action) {
+    if m.action_shortcut(label, &shortcuts::chord_text(action)) {
         ed.run(action);
-        ui.close();
     }
 }
 
-fn menu_entries(ui: &mut Ui, ed: &mut Editor, entries: &[shortcuts::MenuEntry]) {
+fn menu_entries(m: &mut dropdown::MenuUi<'_>, ed: &mut Editor, entries: &[shortcuts::MenuEntry]) {
     for e in entries {
         match e {
-            shortcuts::MenuEntry::Item(label, a) => menu_item(ui, ed, label, *a),
+            shortcuts::MenuEntry::Item(label, a) => menu_item(m, ed, label, *a),
             shortcuts::MenuEntry::Separator => {
-                ui.separator();
+                m.separator();
             }
             shortcuts::MenuEntry::Submenu(label, items) => {
-                ui.menu_button(*label, |ui| menu_entries(ui, ed, items));
+                m.submenu(label, |sub| menu_entries(sub, ed, items));
             }
         }
     }
 }
 
-/// egui menus for platforms without a native menu bar (inline, so the toolbar row keeps
-/// the title and zoom controls).
-fn menu_bar(ui: &mut Ui, ed: &mut Editor) {
+/// egui menus for platforms without a native menu bar (nested inside the project menu).
+fn menu_bar(m: &mut dropdown::MenuUi<'_>, ed: &mut Editor) {
     for (title, entries) in shortcuts::menus() {
-        ui.menu_button(title, |ui| {
-            menu_entries(ui, ed, &entries);
+        m.submenu(title, |sub| {
+            menu_entries(sub, ed, &entries);
         });
     }
 }

@@ -166,19 +166,20 @@ pub(super) fn window_bar(ui: &mut Ui, ed: &mut Editor, st: &UiState) {
                                 WidgetInfo::labeled(WidgetType::Button, true, "All project tabs")
                             });
                             let menu = menu.on_hover_text("All project tabs");
-                            egui::Popup::menu(&menu).show(|ui| {
-                                for (id, label, _) in tabs {
-                                    ui.push_id(*id, |ui| {
-                                        if ui
-                                            .selectable_label(*id == st.active_project_tab, label)
-                                            .clicked()
-                                        {
-                                            ed.requests.push(AppRequest::SelectTab(*id));
-                                            ui.close();
-                                        }
-                                    });
-                                }
-                            });
+                            super::dropdown::Dropdown::new(&menu)
+                                .auto_width()
+                                .show(ui, |m| {
+                                    for (id, label, _) in tabs {
+                                        m.ui().push_id(*id, |ui| {
+                                            super::dropdown::MenuUi::inside_ui(ui, |inner| {
+                                                if inner.option(*id == st.active_project_tab, label)
+                                                {
+                                                    ed.requests.push(AppRequest::SelectTab(*id));
+                                                }
+                                            });
+                                        });
+                                    }
+                                });
                         }
                         let plus = theme::icon_button(ui, Icon::Plus, TAB_H, false);
                         plus.widget_info(|| {
@@ -376,7 +377,7 @@ pub(super) fn floating(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, c
                     let font = theme::semibold(theme::TOOLBAR_LABEL);
                     let text_w = one_line(ui, &name, font, Color32::WHITE, 200.0).size().x;
                     let doc = project_button(ui, &name, None, text_w + 8.0 + 6.0 + 16.0 + 6.0);
-                    project_menu(&doc, ed, st);
+                    project_menu(ui, &doc, ed, st);
                 });
             });
         });
@@ -475,47 +476,46 @@ fn project_button(ui: &mut Ui, name: &str, state: Option<&str>, width: f32) -> R
     resp.on_hover_text(name)
 }
 
-fn project_menu(button: &Response, ed: &mut Editor, st: &mut UiState) {
-    egui::Popup::menu(button).show(|ui| {
-        for (label, action) in [
-            ("Open project…", Action::Open),
-            ("Save", Action::Save),
-            ("Save a copy…", Action::SaveAs),
-            ("Keyboard shortcuts", Action::ToggleHelp),
-        ] {
-            super::menu_item(ui, ed, label, action);
-        }
-        ui.separator();
-        ui.menu_button("Theme", |ui| {
-            for (label, choice) in [
-                ("System", crate::options::ThemeChoice::System),
-                ("Light", crate::options::ThemeChoice::Light),
-                ("Dark", crate::options::ThemeChoice::Dark),
+fn project_menu(ui: &Ui, button: &Response, ed: &mut Editor, st: &mut UiState) {
+    super::dropdown::Dropdown::new(button)
+        .min_width(210.0)
+        .show(ui, |m| {
+            for (label, action) in [
+                ("Open project…", Action::Open),
+                ("Save", Action::Save),
+                ("Save a copy…", Action::SaveAs),
+                ("Keyboard shortcuts", Action::ToggleHelp),
             ] {
-                if ui
-                    .selectable_label(st.options.theme == choice, label)
-                    .clicked()
-                {
-                    super::set_theme(ui.ctx(), &mut st.options, &mut st.options_dirty, choice);
-                    ui.close();
+                super::menu_item(m, ed, label, action);
+            }
+            m.separator();
+            m.submenu("Theme", |sub| {
+                for (label, choice) in [
+                    ("System", crate::options::ThemeChoice::System),
+                    ("Light", crate::options::ThemeChoice::Light),
+                    ("Dark", crate::options::ThemeChoice::Dark),
+                ] {
+                    if sub.option(st.options.theme == choice, label) {
+                        super::set_theme(
+                            sub.ui().ctx(),
+                            &mut st.options,
+                            &mut st.options_dirty,
+                            choice,
+                        );
+                    }
+                }
+            });
+            m.separator();
+            for i in 0..ed.pages.len() {
+                if m.option(ed.active_page == i, &ed.pages[i].name) {
+                    ed.switch_page(i);
                 }
             }
-        });
-        ui.separator();
-        for i in 0..ed.pages.len() {
-            if ui
-                .selectable_label(ed.active_page == i, &ed.pages[i].name)
-                .clicked()
-            {
-                ed.switch_page(i);
-                ui.close();
+            if !st.native_chrome {
+                m.separator();
+                menu_bar(m, ed);
             }
-        }
-        if !st.native_chrome {
-            ui.separator();
-            menu_bar(ui, ed);
-        }
-    });
+        });
 }
 
 fn left_header(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
@@ -560,7 +560,7 @@ fn left_header(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             }
             let menu = ui.interact(chevron, doc.id.with("menu"), Sense::click());
             menu.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Project menu"));
-            project_menu(&menu, ed, st);
+            project_menu(ui, &menu, ed, st);
         }
         if icon_control(
             ui,
@@ -775,23 +775,23 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                 button_with_icon(ui, Icon::Share, RichText::new("Export & Copy"))
                     .min_size(vec2(0.0, CONTROL_H)),
             );
-            egui::Popup::menu(&share).show(|ui| {
-                if ui.button("Export settings…").clicked() {
-                    tab = RightTab::Style as usize;
-                    st.reveal_export = true;
-                    ui.close();
-                }
-                super::menu_item(ui, ed, "Save a copy…", Action::SaveAs);
-                super::menu_item(ui, ed, "Copy as PNG", Action::CopyAsPng);
-                super::menu_item(ui, ed, "Copy as SVG", Action::CopyAsSvg);
-                if let Some(path) = &ed.project_dir
-                    && ui.button("Copy local project path").clicked()
-                {
-                    ui.ctx().copy_text(path.to_string_lossy().into_owned());
-                    ed.status = "Copied project path".into();
-                    ui.close();
-                }
-            });
+            super::dropdown::Dropdown::new(&share)
+                .min_width(210.0)
+                .show(ui, |m| {
+                    if m.action("Export settings…") {
+                        tab = RightTab::Style as usize;
+                        st.reveal_export = true;
+                    }
+                    super::menu_item(m, ed, "Save a copy…", Action::SaveAs);
+                    super::menu_item(m, ed, "Copy as PNG", Action::CopyAsPng);
+                    super::menu_item(m, ed, "Copy as SVG", Action::CopyAsSvg);
+                    if let Some(path) = &ed.project_dir
+                        && m.action("Copy local project path")
+                    {
+                        m.ui().ctx().copy_text(path.to_string_lossy().into_owned());
+                        ed.status = "Copied project path".into();
+                    }
+                });
             let label = if preview.is_some() {
                 "Play prototype"
             } else {
@@ -1043,18 +1043,14 @@ fn tool_control(ui: &mut Ui, ed: &mut Editor, tool: Tool, framed: bool, reduced:
     }
 }
 
-fn tool_menu_item(ui: &mut Ui, ed: &mut Editor, tool: Tool) {
+fn tool_menu_item(m: &mut super::dropdown::MenuUi<'_>, ed: &mut Editor, tool: Tool) {
     let action = Action::Tool(tool);
-    if ui
-        .add(
-            button_with_icon(ui, tool_icon(tool), RichText::new(tool.label()))
-                .frame_when_inactive(false)
-                .shortcut_text(super::shortcuts::chord_text(action)),
-        )
-        .clicked()
-    {
+    if m.action_icon(
+        tool_icon(tool),
+        tool.label(),
+        Some(&super::shortcuts::chord_text(action)),
+    ) {
         ed.run(action);
-        ui.close();
     }
 }
 
@@ -1072,36 +1068,32 @@ fn zoom_control(
                 .min_size(vec2(65.0, CONTROL_H)),
         )
         .on_hover_text("Canvas zoom");
-    egui::Popup::menu(&zoom).show(|ui| {
-        for (label, action) in [
-            ("Zoom in", Action::ZoomIn),
-            ("Zoom out", Action::ZoomOut),
-            ("Zoom to 100%", Action::Zoom100),
-            ("Zoom to fit", Action::ZoomFit),
-            ("Zoom to selection", Action::ZoomSelection),
-        ] {
-            super::menu_item(ui, ed, label, action);
-        }
-        ui.separator();
-        if ui.checkbox(light_canvas, "Light canvas").changed() {
-            ui.close();
-        }
-        ui.menu_button("Theme", |ui| {
-            for (label, choice) in [
-                ("System", crate::options::ThemeChoice::System),
-                ("Light", crate::options::ThemeChoice::Light),
-                ("Dark", crate::options::ThemeChoice::Dark),
+    super::dropdown::Dropdown::new(&zoom)
+        .min_width(210.0)
+        .show(ui, |m| {
+            for (label, action) in [
+                ("Zoom in", Action::ZoomIn),
+                ("Zoom out", Action::ZoomOut),
+                ("Zoom to 100%", Action::Zoom100),
+                ("Zoom to fit", Action::ZoomFit),
+                ("Zoom to selection", Action::ZoomSelection),
             ] {
-                if ui
-                    .selectable_label(options.theme == choice, label)
-                    .clicked()
-                {
-                    super::set_theme(ui.ctx(), options, options_dirty, choice);
-                    ui.close();
-                }
+                super::menu_item(m, ed, label, action);
             }
+            m.separator();
+            m.toggle(light_canvas, "Light canvas");
+            m.submenu("Theme", |sub| {
+                for (label, choice) in [
+                    ("System", crate::options::ThemeChoice::System),
+                    ("Light", crate::options::ThemeChoice::Light),
+                    ("Dark", crate::options::ThemeChoice::Dark),
+                ] {
+                    if sub.option(options.theme == choice, label) {
+                        super::set_theme(sub.ui().ctx(), options, options_dirty, choice);
+                    }
+                }
+            });
         });
-    });
 }
 
 pub(super) fn toolbar(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, canvas: Rect) {
@@ -1148,16 +1140,18 @@ pub(super) fn toolbar(ctx: &egui::Context, ed: &mut Editor, st: &mut UiState, ca
                             false,
                             st.reduced_motion,
                         );
-                        egui::Popup::menu(&extra).show(|ui| {
-                            for tool in Tool::ALL {
-                                if !docked(tool) {
-                                    tool_menu_item(ui, ed, tool);
+                        super::dropdown::Dropdown::new(&extra)
+                            .min_width(196.0)
+                            .show(ui, |m| {
+                                for tool in Tool::ALL {
+                                    if !docked(tool) {
+                                        tool_menu_item(m, ed, tool);
+                                    }
                                 }
-                            }
-                            if !roomy {
-                                super::menu_item(ui, ed, "Place Image…", Action::PlaceImage);
-                            }
-                        });
+                                if !roomy {
+                                    super::menu_item(m, ed, "Place Image…", Action::PlaceImage);
+                                }
+                            });
                         let (r, _) = ui.allocate_exact_size(vec2(1.0, CONTROL_H), Sense::hover());
                         ui.painter().vline(
                             r.center().x,

@@ -142,43 +142,203 @@ pub(super) fn grid_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// A section title with optional actions (add, remove) on the right, as in Figma and Paper.
-pub(super) fn section_header(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    section_header_add(ui, title, false, actions);
+/// Rotate a chevron from pointing right (`0.0`) to pointing down (`FRAC_PI_2`) or
+/// arbitrary radians around `rect.center()`.
+pub(super) fn paint_chevron(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    angle_rad: f32,
+    color: egui::Color32,
+) {
+    let s = rect.width().min(rect.height()) / 12.0;
+    let c = rect.center();
+    let (sin, cos) = angle_rad.sin_cos();
+    let rot =
+        |x: f32, y: f32| egui::pos2(c.x + (x * cos - y * sin) * s, c.y + (x * sin + y * cos) * s);
+    let stroke = egui::Stroke::new((1.35 * s).clamp(1.1, 1.6), color);
+    painter.add(egui::Shape::line(
+        vec![rot(-2.0, -3.7), rot(2.0, 0.0), rot(-2.0, 3.7)],
+        stroke,
+    ));
 }
 
-/// [`section_header`] for a section that can start empty. When `empty`, clicking the title
-/// row (anywhere the buttons are not) returns true, and the caller adds the first row, as
-/// the "+" does. The row shows a pointer cursor then.
-pub(super) fn section_header_add(
+/// Smoothly animate a section body open and closed, caching its expanded height so
+/// height and opacity transition together.
+pub(super) fn animated_body(ui: &mut Ui, id: egui::Id, open: bool, body: impl FnOnce(&mut Ui)) {
+    let dur = ui.style().animation_time.min(0.18);
+    let raw_t = if dur <= 0.0 {
+        f32::from(open)
+    } else {
+        ui.ctx()
+            .animate_bool_with_time(id.with("fold-t"), open, dur)
+    };
+    let t = raw_t * raw_t * (3.0 - 2.0 * raw_t);
+    if t <= 0.001 && !open {
+        return;
+    }
+    let h_id = id.with("fold-h");
+    if t >= 0.999 && open {
+        let r = ui.scope(body);
+        ui.data_mut(|d| d.insert_temp(h_id, r.response.rect.height()));
+        return;
+    }
+    let cached_h = ui.data(|d| d.get_temp::<f32>(h_id));
+    let full_h = match cached_h {
+        Some(h) => h.max(0.0),
+        None => {
+            let measured = ui
+                .scope_builder(egui::UiBuilder::new().sizing_pass().invisible(), body)
+                .response
+                .rect
+                .height()
+                .max(0.0);
+            ui.data_mut(|d| d.insert_temp(h_id, measured));
+            return;
+        }
+    };
+    let vis_h = (full_h * t).max(0.0);
+    let start = ui.available_rect_before_wrap().min;
+    let width = ui.available_width();
+    let clip = egui::Rect::from_min_size(start, egui::vec2(width, vis_h)).intersect(ui.clip_rect());
+    let max_rect = egui::Rect::from_min_size(start, egui::vec2(width, full_h.max(vis_h)));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(max_rect)
+            .layout(*ui.layout()),
+    );
+    child.set_clip_rect(clip);
+    child.multiply_opacity(t);
+    body(&mut child);
+    let measured = child.min_rect().height();
+    if measured > 0.0 {
+        ui.data_mut(|d| d.insert_temp(h_id, measured));
+    }
+    ui.allocate_space(egui::vec2(width, vis_h));
+}
+
+/// Accordion header supporting optional empty-add behavior, trailing actions, and a
+/// collapsed muted summary. Returns `(title_clicked_while_empty, open)`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn accordion_header(
     ui: &mut Ui,
+    id: egui::Id,
     title: &str,
     empty: bool,
+    default_open: bool,
+    force_open: bool,
+    summary: Option<&str>,
     actions: impl FnOnce(&mut Ui),
-) -> bool {
+) -> (bool, bool) {
+    let mut open = if empty {
+        false
+    } else {
+        ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(default_open)
+    };
+    if force_open && !open {
+        open = true;
+        ui.data_mut(|d| d.insert_temp(id, true));
+    }
     let rect = egui::Rect::from_min_size(
         ui.available_rect_before_wrap().min,
         egui::vec2(ui.available_width(), FIELD_H),
     );
-    // Registered before the buttons, so they stay on top and keep their own clicks.
-    let resp = ui.interact(
-        rect,
-        ui.id().with(("section-title", title)),
-        if empty {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        },
+    // Registered before trailing buttons so they stay on top and keep their own clicks.
+    let resp = ui.interact(rect, id.with("header"), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, theme::CONTROL_RADIUS, theme::pal(ui).hover);
+    }
+    let p = theme::pal(ui);
+    let dur = ui.style().animation_time.min(0.18);
+    let chev_t = if dur <= 0.0 {
+        f32::from(open)
+    } else {
+        let raw = ui
+            .ctx()
+            .animate_bool_with_time(id.with("chev-t"), open, dur);
+        raw * raw * (3.0 - 2.0 * raw)
+    };
+    if !empty {
+        let chevron = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 8.0, rect.center().y),
+            egui::Vec2::splat(12.0),
+        );
+        paint_chevron(
+            ui.painter(),
+            chevron,
+            chev_t * std::f32::consts::FRAC_PI_2,
+            p.icon_muted,
+        );
+    }
+    let galley =
+        ui.painter()
+            .layout_no_wrap(title.to_string(), theme::semibold(theme::BODY), p.text);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        p.text,
     );
     ui.horizontal(|ui| {
         ui.set_min_height(FIELD_H);
-        ui.label(title_text(title));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            actions(ui);
+            if !empty
+                && !open
+                && let Some(text) = summary
+                && !text.is_empty()
+            {
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(text)
+                        .size(theme::SECONDARY)
+                        .color(p.secondary),
+                );
+            }
+        });
     });
-    empty
-        && resp
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
+    let clicked = resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked();
+    if empty {
+        if clicked || force_open {
+            ui.data_mut(|d| d.insert_temp(id, true));
+        }
+        (clicked, false)
+    } else {
+        if clicked {
+            open = !open;
+            ui.data_mut(|d| d.insert_temp(id, open));
+        }
+        (false, open)
+    }
+}
+
+/// A collapsible section with an animated chevron, height/opacity fold transition,
+/// optional trailing actions, and optional muted summary while collapsed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn accordion_section(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    default_open: bool,
+    force_open: bool,
+    summary: Option<&str>,
+    actions: impl FnOnce(&mut Ui),
+    body: impl FnOnce(&mut Ui),
+) {
+    let id = ui.id().with(("inspector-fold", id_salt));
+    let (_, open) = accordion_header(
+        ui,
+        id,
+        title,
+        false,
+        default_open,
+        force_open,
+        summary,
+        actions,
+    );
+    animated_body(ui, id, open, body);
 }
 
 /// A collapsible section header with an optional muted summary while collapsed.
@@ -192,73 +352,16 @@ pub(super) fn collapsible_section(
     summary: Option<&str>,
     body: impl FnOnce(&mut Ui),
 ) {
-    let id = ui.id().with(("inspector-fold", id_salt));
-    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(default_open);
-    if force_open && !open {
-        open = true;
-        ui.data_mut(|d| d.insert_temp(id, true));
-    }
-    let rect = egui::Rect::from_min_size(
-        ui.available_rect_before_wrap().min,
-        egui::vec2(ui.available_width(), FIELD_H),
+    accordion_section(
+        ui,
+        id_salt,
+        title,
+        default_open,
+        force_open,
+        summary,
+        |_| {},
+        body,
     );
-    let resp = ui.interact(rect, id.with("header"), egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, theme::CONTROL_RADIUS, theme::pal(ui).hover);
-    }
-    let p = theme::pal(ui);
-    let chevron = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 8.0, rect.center().y),
-        egui::Vec2::splat(12.0),
-    );
-    theme::paint_icon(
-        ui.painter(),
-        chevron,
-        if open {
-            theme::Icon::ChevronDown
-        } else {
-            theme::Icon::ChevronRight
-        },
-        p.icon_muted,
-    );
-    let galley =
-        ui.painter()
-            .layout_no_wrap(title.to_string(), theme::semibold(theme::BODY), p.text);
-    ui.painter().galley(
-        egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y * 0.5),
-        galley,
-        p.text,
-    );
-    if !open
-        && let Some(text) = summary
-        && !text.is_empty()
-    {
-        let sum = ui.painter().layout_no_wrap(
-            text.to_string(),
-            egui::FontId::proportional(theme::SECONDARY),
-            p.secondary,
-        );
-        ui.painter().galley(
-            egui::pos2(
-                rect.right() - 4.0 - sum.size().x,
-                rect.center().y - sum.size().y * 0.5,
-            ),
-            sum,
-            p.secondary,
-        );
-    }
-    ui.allocate_space(rect.size());
-    if resp
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(id, open));
-    }
-    if open {
-        body(ui);
-    }
 }
 
 /// A number field with its label inside on the left, like Figma's "X 120". Dragging the
@@ -580,15 +683,24 @@ pub(super) fn dropdown_button(
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let chevron_side = 14.0;
+    let chevron_side = 12.0;
     let chevron = egui::Rect::from_center_size(
         egui::pos2(rect.right() - 8.0 - chevron_side * 0.5, rect.center().y),
         egui::Vec2::splat(chevron_side),
     );
-    theme::paint_icon(
+    let dur = ui.style().animation_time.min(0.14);
+    let open_t = if dur <= 0.0 {
+        f32::from(open)
+    } else {
+        let raw = ui
+            .ctx()
+            .animate_bool_with_time(popup_id.with("trigger-chev-t"), open, dur);
+        raw * raw * (3.0 - 2.0 * raw)
+    };
+    paint_chevron(
         ui.painter(),
         chevron,
-        theme::Icon::ChevronDown,
+        std::f32::consts::FRAC_PI_2 + open_t * std::f32::consts::PI,
         if enabled { p.icon_muted } else { p.tertiary },
     );
     let text_w = (chevron.left() - rect.left() - 8.0 - 4.0).max(0.0);
@@ -795,9 +907,10 @@ fn rgb_color_field(
     let (sw, resp) = child.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
     paint_swatch(child.painter(), sw, c, 2.0, p.control_border);
     let resp = resp.on_hover_text(tip);
-    egui::Popup::menu(&resp)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| {
+    super::dropdown::Dropdown::new(&resp)
+        .auto_width()
+        .close_on_click_outside()
+        .show_custom(ui, |ui| {
             let mut cc = c32(c);
             let alpha = if allow_alpha {
                 egui::color_picker::Alpha::OnlyBlend
@@ -945,18 +1058,39 @@ pub(super) fn color_chip_with(
                 paint_swatch(child.painter(), sw, c, 2.0, p.control_border);
             }
             let resp = resp.on_hover_text("Edit color");
-            egui::Popup::menu(&resp)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
+            super::dropdown::Dropdown::new(&resp)
+                .auto_width()
+                .close_on_click_outside()
+                .show_custom(ui, |ui| {
                     if let Some(k) = kind {
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
                             for (v, l) in PAINT_KINDS {
-                                if ui.selectable_label(k == v, l).clicked() && k != v {
+                                let selected = k == v;
+                                let btn = egui::Button::new(
+                                    RichText::new(l).size(theme::BODY).color(p.text),
+                                )
+                                .corner_radius(theme::MENU_ITEM_RADIUS)
+                                .fill(if selected {
+                                    p.selected
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                })
+                                .stroke(egui::Stroke::NONE);
+                                if ui.add(btn).clicked() && k != v {
                                     out.kind = Some(v);
                                 }
                             }
                         });
-                        ui.separator();
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width().max(24.0), 5.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().hline(
+                            r.x_range(),
+                            r.center().y,
+                            egui::Stroke::new(1.0, p.separator),
+                        );
                     }
                     let mut cc = c32(c);
                     if egui::color_picker::color_picker_color32(
@@ -1073,22 +1207,15 @@ pub(super) fn combo_mixed<T: PartialEq + Copy>(
     ui.push_id(id, |ui| {
         let popup_id = ui.id().with("popup");
         let resp = dropdown_button(ui, popup_id, label, mixed, width);
-        egui::Popup::menu(&resp)
+        super::dropdown::Dropdown::new(&resp)
             .id(popup_id)
-            .width(width.max(112.0))
-            .show(|ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(ui.spacing().combo_height)
-                    .show(ui, |ui| {
-                        for (o, l) in options {
-                            if ui.selectable_label(!mixed && *o == current, *l).clicked() {
-                                if mixed || *o != current {
-                                    picked = Some(*o);
-                                }
-                                ui.close();
-                            }
-                        }
-                    });
+            .min_width(width)
+            .show(ui, |m| {
+                for (o, l) in options {
+                    if m.option(!mixed && *o == current, l) && (mixed || *o != current) {
+                        picked = Some(*o);
+                    }
+                }
             });
     });
     picked
@@ -1253,7 +1380,6 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             ) {
                 separator(ui);
                 stroke(ui, ed, &ids, &first);
-                effects::side_colors(ui, ed, &ids, &first);
             }
             if is_text {
                 separator(ui);
@@ -1379,7 +1505,15 @@ fn more_effects_row(
     let mut btn_resp = None;
     ui.horizontal(|ui| {
         ui.set_min_height(FIELD_H);
-        ui.label(title_text("More"));
+        let p = theme::pal(ui);
+        let g =
+            ui.painter()
+                .layout_no_wrap("More".to_string(), theme::semibold(theme::BODY), p.text);
+        ui.painter().galley(
+            egui::pos2(rect.left() + 18.0, rect.center().y - g.size().y * 0.5),
+            g,
+            p.text,
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             btn_resp = Some(
                 theme::icon_button(ui, theme::Icon::Plus, FIELD_H, false)
@@ -1395,43 +1529,42 @@ fn more_effects_row(
     {
         egui::Popup::toggle_id(ui.ctx(), popup_id);
     }
-    egui::Popup::menu(&btn_resp).id(popup_id).show(|ui| {
-        if outline && ui.button("Outline").clicked() {
-            apply(ed, "outline", ids, |n| {
-                n.style.outline = Some(Outline::default());
-            });
-            ui.close();
-        }
-        if inner_shadow && ui.button("Inner shadow").clicked() {
-            apply(ed, "shadows", ids, |n| {
-                n.style.shadows.insert(
-                    0,
-                    Shadow {
-                        inset: true,
-                        y: 2.0,
-                        blur: 4.0,
-                        ..Shadow::default()
-                    },
-                );
-            });
-            ui.close();
-        }
-        if hand_drawn && ui.button("Hand-drawn").clicked() {
-            apply(ed, "rough", ids, |n| {
-                n.style.rough = Some(crate::model::rough::Rough {
-                    seed: (n.id.0 as u32).wrapping_mul(2654435761) | 1,
-                    ..crate::model::rough::Rough::default()
+    super::dropdown::Dropdown::new(&btn_resp)
+        .id(popup_id)
+        .auto_width()
+        .show(ui, |m| {
+            if outline && m.action("Outline") {
+                apply(ed, "outline", ids, |n| {
+                    n.style.outline = Some(Outline::default());
                 });
-            });
-            ui.close();
-        }
-        if guides && ui.button("Layout guides").clicked() {
-            apply(ed, "guides", ids, |n| {
-                n.style.guides.insert(0, crate::model::Guide::default());
-            });
-            ui.close();
-        }
-    });
+            }
+            if inner_shadow && m.action("Inner shadow") {
+                apply(ed, "shadows", ids, |n| {
+                    n.style.shadows.insert(
+                        0,
+                        Shadow {
+                            inset: true,
+                            y: 2.0,
+                            blur: 4.0,
+                            ..Shadow::default()
+                        },
+                    );
+                });
+            }
+            if hand_drawn && m.action("Hand-drawn") {
+                apply(ed, "rough", ids, |n| {
+                    n.style.rough = Some(crate::model::rough::Rough {
+                        seed: (n.id.0 as u32).wrapping_mul(2654435761) | 1,
+                        ..crate::model::rough::Rough::default()
+                    });
+                });
+            }
+            if guides && m.action("Layout guides") {
+                apply(ed, "guides", ids, |n| {
+                    n.style.guides.insert(0, crate::model::Guide::default());
+                });
+            }
+        });
 }
 
 /// FigJam/Excalidraw-style sticky colours.
@@ -1476,26 +1609,36 @@ fn swatches(ui: &mut Ui, current: Color) -> Option<Color> {
 }
 
 fn sticky_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
-    section_header(ui, "Sticky note", |_| {});
-    let cur = first.style.fill().unwrap_or(STICKY_COLORS[0]);
-    if let Some(c) = swatches(ui, cur) {
-        apply_unlinking(ed, "fill", ids, &["background"], |n| {
-            n.style.set_fill(Some(c))
-        });
-        ed.sticky_color = c;
-    }
-    if let NodeKind::Sticky { font_size, .. } = first.kind {
-        row(ui, "Font size", |ui| {
-            let w = ui.available_width();
-            if let Some(v) = num_field(ui, ed, "", font_size, 0.5, 8.0..=200.0, w) {
-                apply_unlinking(ed, "font size", ids, &["fontSize"], |n| {
-                    if let NodeKind::Sticky { font_size, .. } = &mut n.kind {
-                        *font_size = v;
+    accordion_section(
+        ui,
+        "selected-sticky",
+        "Sticky note",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            let cur = first.style.fill().unwrap_or(STICKY_COLORS[0]);
+            if let Some(c) = swatches(ui, cur) {
+                apply_unlinking(ed, "fill", ids, &["background"], |n| {
+                    n.style.set_fill(Some(c))
+                });
+                ed.sticky_color = c;
+            }
+            if let NodeKind::Sticky { font_size, .. } = first.kind {
+                row(ui, "Font size", |ui| {
+                    let w = ui.available_width();
+                    if let Some(v) = num_field(ui, ed, "", font_size, 0.5, 8.0..=200.0, w) {
+                        apply_unlinking(ed, "font size", ids, &["fontSize"], |n| {
+                            if let NodeKind::Sticky { font_size, .. } = &mut n.kind {
+                                *font_size = v;
+                            }
+                        });
                     }
                 });
             }
-        });
-    }
+        },
+    );
 }
 
 fn arrow_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
@@ -1511,115 +1654,155 @@ fn arrow_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
     else {
         return;
     };
-    section_header(ui, "Arrow", |_| {});
-    let routes = [
-        (Route::Straight, "Straight"),
-        (Route::Curved, "Curved"),
-        (Route::Elbow, "Elbow"),
-    ];
-    row(ui, "Type", |ui| {
-        let w = ui.available_width();
-        if let Some(v) = combo(ui, "route", *route, &routes, w) {
-            apply(ed, "route", ids, |n| {
-                if let NodeKind::Connector { route, points, .. } = &mut n.kind {
-                    *route = v;
-                    if v != Route::Elbow && points.len() > 2 && v == Route::Straight {
-                        let (a, b) = (points[0], *points.last().unwrap());
-                        *points = vec![a, b];
+    accordion_section(
+        ui,
+        "selected-arrow",
+        "Arrow",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            let routes = [
+                (Route::Straight, "Straight"),
+                (Route::Curved, "Curved"),
+                (Route::Elbow, "Elbow"),
+            ];
+            row(ui, "Type", |ui| {
+                let w = ui.available_width();
+                if let Some(v) = combo(ui, "route", *route, &routes, w) {
+                    apply(ed, "route", ids, |n| {
+                        if let NodeKind::Connector { route, points, .. } = &mut n.kind {
+                            *route = v;
+                            if v != Route::Elbow && points.len() > 2 && v == Route::Straight {
+                                let (a, b) = (points[0], *points.last().unwrap());
+                                *points = vec![a, b];
+                            }
+                        }
+                    });
+                    ed.arrow_route = v;
+                    // Re-route through the binding logic.
+                    ed.begin("Change route");
+                    {
+                        let mut tx = ed.tx();
+                        for id in ids {
+                            crate::editor::whiteboard::update_connector(&mut tx, *id);
+                        }
                     }
+                    ed.commit();
                 }
             });
-            ed.arrow_route = v;
-            // Re-route through the binding logic.
-            ed.begin("Change route");
-            {
-                let mut tx = ed.tx();
-                for id in ids {
-                    crate::editor::whiteboard::update_connector(&mut tx, *id);
+            let heads: Vec<(Head, &str)> = Head::ALL.iter().map(|h| (*h, h.label())).collect();
+            row(ui, "Heads", |ui| {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                if let Some(v) = combo(ui, "h-start", *start_head, &heads, w1) {
+                    apply(ed, "heads", ids, |n| {
+                        if let NodeKind::Connector { start_head, .. } = &mut n.kind {
+                            *start_head = v;
+                        }
+                    });
                 }
-            }
-            ed.commit();
-        }
-    });
-    let heads: Vec<(Head, &str)> = Head::ALL.iter().map(|h| (*h, h.label())).collect();
-    row(ui, "Heads", |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        if let Some(v) = combo(ui, "h-start", *start_head, &heads, w1) {
-            apply(ed, "heads", ids, |n| {
-                if let NodeKind::Connector { start_head, .. } = &mut n.kind {
-                    *start_head = v;
+                if let Some(v) = combo(ui, "h-end", *end_head, &heads, w2) {
+                    apply(ed, "heads", ids, |n| {
+                        if let NodeKind::Connector { end_head, .. } = &mut n.kind {
+                            *end_head = v;
+                        }
+                    });
                 }
             });
-        }
-        if let Some(v) = combo(ui, "h-end", *end_head, &heads, w2) {
-            apply(ed, "heads", ids, |n| {
-                if let NodeKind::Connector { end_head, .. } = &mut n.kind {
-                    *end_head = v;
-                }
-            });
-        }
-    });
-    let bound = |b: &Option<crate::model::Binding>| {
-        b.and_then(|b| ed.doc.get(b.node).map(|n| n.name.clone()))
-            .unwrap_or_else(|| "—".into())
-    };
-    ui.label(
-        RichText::new(format!("Connects {} → {}", bound(start), bound(end)))
-            .size(theme::SECONDARY)
-            .color(theme::pal(ui).secondary),
+            let bound = |b: &Option<crate::model::Binding>| {
+                b.and_then(|b| ed.doc.get(b.node).map(|n| n.name.clone()))
+                    .unwrap_or_else(|| "—".into())
+            };
+            ui.label(
+                RichText::new(format!("Connects {} → {}", bound(start), bound(end)))
+                    .size(theme::SECONDARY)
+                    .color(theme::pal(ui).secondary),
+            );
+        },
     );
 }
 
 fn sketch_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
     use crate::model::rough::{FillStyle, Rough};
-    section_header(ui, "Hand-drawn", |ui| {
+    let Some(r) = first.style.rough else {
+        accordion_section(
+            ui,
+            "selected-sketch",
+            "Hand-drawn",
+            true,
+            false,
+            None,
+            |ui| {
+                ui.add_space(5.0);
+                let mut on = false;
+                if ui
+                    .checkbox(&mut on, "")
+                    .on_hover_text("Sketchy rough.js-style lines (⌘⌥H)")
+                    .changed()
+                {
+                    ed.toggle_sketch();
+                }
+            },
+            |_| {},
+        );
+        return;
+    };
+    let id = ui.id().with(("inspector-fold", "selected-sketch"));
+    let mut toggle = false;
+    let (_, open) = accordion_header(ui, id, "Hand-drawn", false, true, false, None, |ui| {
         ui.add_space(5.0);
-        let mut on = first.style.rough.is_some();
+        let mut on = true;
         if ui
             .checkbox(&mut on, "")
             .on_hover_text("Sketchy rough.js-style lines (⌘⌥H)")
             .changed()
         {
-            ed.toggle_sketch();
+            toggle = true;
         }
     });
-    let Some(r) = first.style.rough else { return };
-    let levels = [(0u8, "Architect"), (1, "Artist"), (2, "Cartoonist")];
-    let cur = r.roughness.round().clamp(0.0, 2.0) as u8;
-    row(ui, "Sloppiness", |ui| {
-        let w = ui.available_width();
-        if let Some(v) = combo(ui, "rough", cur, &levels, w) {
-            apply(ed, "rough", ids, |n| {
-                if let Some(r) = &mut n.style.rough {
-                    r.roughness = v as f64;
-                }
-            });
-        }
-    });
-    let fills: Vec<(FillStyle, &str)> = FillStyle::ALL.iter().map(|f| (*f, f.label())).collect();
-    row(ui, "Fill style", |ui| {
-        let w = ui.available_width();
-        if let Some(v) = combo(ui, "fillstyle", r.fill_style, &fills, w) {
-            apply(ed, "rough", ids, |n| {
-                if let Some(r) = &mut n.style.rough {
-                    r.fill_style = v;
-                }
-            });
-        }
-    });
-    if action_button(ui, "New wobble", ui.available_width())
-        .on_hover_text("Re-roll the random seed")
-        .clicked()
-    {
-        apply(ed, "rough", ids, |n| {
-            if let Some(r) = &mut n.style.rough {
-                *r = Rough {
-                    seed: r.seed.wrapping_mul(1103515245).wrapping_add(12345) | 1,
-                    ..*r
-                };
+    if toggle {
+        ed.toggle_sketch();
+    }
+    animated_body(ui, id, open, |ui| {
+        let levels = [(0u8, "Architect"), (1, "Artist"), (2, "Cartoonist")];
+        let cur = r.roughness.round().clamp(0.0, 2.0) as u8;
+        row(ui, "Sloppiness", |ui| {
+            let w = ui.available_width();
+            if let Some(v) = combo(ui, "rough", cur, &levels, w) {
+                apply(ed, "rough", ids, |n| {
+                    if let Some(r) = &mut n.style.rough {
+                        r.roughness = v as f64;
+                    }
+                });
             }
         });
-    }
+        let fills: Vec<(FillStyle, &str)> =
+            FillStyle::ALL.iter().map(|f| (*f, f.label())).collect();
+        row(ui, "Fill style", |ui| {
+            let w = ui.available_width();
+            if let Some(v) = combo(ui, "fillstyle", r.fill_style, &fills, w) {
+                apply(ed, "rough", ids, |n| {
+                    if let Some(r) = &mut n.style.rough {
+                        r.fill_style = v;
+                    }
+                });
+            }
+        });
+        if action_button(ui, "New wobble", ui.available_width())
+            .on_hover_text("Re-roll the random seed")
+            .clicked()
+        {
+            apply(ed, "rough", ids, |n| {
+                if let Some(r) = &mut n.style.rough {
+                    *r = Rough {
+                        seed: r.seed.wrapping_mul(1103515245).wrapping_add(12345) | 1,
+                        ..*r
+                    };
+                }
+            });
+        }
+    });
 }
 
 fn export_summary(spec: &crate::io::export::Spec) -> String {
@@ -1640,8 +1823,17 @@ fn export_section(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             Some(egui::Align::TOP),
         );
     }
-    section_header(ui, "Export", |_| {});
-    export_body(ui, ed, st);
+    let summary = export_summary(&st.export);
+    accordion_section(
+        ui,
+        "empty-export",
+        "Export",
+        true,
+        reveal,
+        Some(&summary),
+        |_| {},
+        |ui| export_body(ui, ed, st),
+    );
 }
 
 fn export_body(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
@@ -1713,50 +1905,72 @@ fn export_body(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
 }
 
 fn nothing_selected(ui: &mut Ui, ed: &mut Editor) {
-    section_header(ui, "New shapes", |_| {});
-    let mut sketch = ed.sketch.is_some();
-    if ui.checkbox(&mut sketch, "Hand-drawn style").changed() {
-        ed.toggle_sketch();
-    }
-    let routes = [
-        (crate::model::Route::Straight, "Straight"),
-        (crate::model::Route::Curved, "Curved"),
-        (crate::model::Route::Elbow, "Elbow"),
-    ];
-    row(ui, "Arrows", |ui| {
-        let w = ui.available_width();
-        if let Some(v) = combo(ui, "new-route", ed.arrow_route, &routes, w) {
-            ed.arrow_route = v;
-        }
-    });
-    row(ui, "Sticky", |ui| {
-        if let Some(c) = swatches(ui, ed.sticky_color) {
-            ed.sticky_color = c;
-        }
-    });
+    accordion_section(
+        ui,
+        "empty-new-shapes",
+        "New shapes",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            let mut sketch = ed.sketch.is_some();
+            if ui.checkbox(&mut sketch, "Hand-drawn style").changed() {
+                ed.toggle_sketch();
+            }
+            let routes = [
+                (crate::model::Route::Straight, "Straight"),
+                (crate::model::Route::Curved, "Curved"),
+                (crate::model::Route::Elbow, "Elbow"),
+            ];
+            row(ui, "Arrows", |ui| {
+                let w = ui.available_width();
+                if let Some(v) = combo(ui, "new-route", ed.arrow_route, &routes, w) {
+                    ed.arrow_route = v;
+                }
+            });
+            row(ui, "Sticky", |ui| {
+                if let Some(c) = swatches(ui, ed.sticky_color) {
+                    ed.sticky_color = c;
+                }
+            });
+        },
+    );
     separator(ui);
-    section_header(ui, "Pencil", |_| {});
-    row(ui, "Width", |ui| {
-        let mut width = ed.ink_width;
-        compact_slider(ui, ed, "Width", &mut width, 0.5..=24.0, 0.1);
-        ed.ink_width = width;
-    });
-    row(ui, "Smoothing", |ui| {
-        let mut smoothing = ed.ink_smoothing;
-        compact_slider(ui, ed, "Smoothing", &mut smoothing, 0.0..=1.0, 0.01);
-        ed.ink_smoothing = smoothing;
-    });
-    row(ui, "Color", |ui| {
-        let tip = if ed.ink_color == Color::INK {
-            "Default ink. It shows light on dark canvases."
-        } else {
-            "Pencil ink color"
-        };
-        let w = ui.available_width();
-        if let Some(c) = rgb_color_field(ui, ed, "pencil-ink-hex", ed.ink_color, w, tip, true) {
-            ed.ink_color = c;
-        }
-    });
+    accordion_section(
+        ui,
+        "empty-pencil",
+        "Pencil",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            row(ui, "Width", |ui| {
+                let mut width = ed.ink_width;
+                compact_slider(ui, ed, "Width", &mut width, 0.5..=24.0, 0.1);
+                ed.ink_width = width;
+            });
+            row(ui, "Smoothing", |ui| {
+                let mut smoothing = ed.ink_smoothing;
+                compact_slider(ui, ed, "Smoothing", &mut smoothing, 0.0..=1.0, 0.01);
+                ed.ink_smoothing = smoothing;
+            });
+            row(ui, "Color", |ui| {
+                let tip = if ed.ink_color == Color::INK {
+                    "Default ink. It shows light on dark canvases."
+                } else {
+                    "Pencil ink color"
+                };
+                let w = ui.available_width();
+                if let Some(c) =
+                    rgb_color_field(ui, ed, "pencil-ink-hex", ed.ink_color, w, tip, true)
+                {
+                    ed.ink_color = c;
+                }
+            });
+        },
+    );
 }
 
 fn compact_slider(
@@ -1820,60 +2034,72 @@ fn compact_slider(
 
 /// What a click on empty canvas shows: the page's name and canvas color.
 fn page_section(ui: &mut Ui, ed: &mut Editor, light_canvas: bool) {
-    section_header(ui, "Page", |ui| {
-        ui.label(
-            RichText::new(format!("{} layers", ed.doc.nodes.len()))
-                .size(theme::SECONDARY)
-                .color(theme::pal(ui).secondary),
-        );
-    });
-    row(ui, "Name", |ui| {
-        let mut name = ed.page_name().to_string();
-        let w = ui.available_width();
-        let r = text_input(
-            ui,
-            "page-name",
-            &mut name,
-            "Page name",
-            w,
-            false,
-            egui::Align::Min,
-        );
-        if r.changed() {
-            let i = ed.active_page;
-            ed.rename_page(i, &name);
-        }
-        seal_on_release(ed, &r);
-    });
-    row(ui, "Color", |ui| {
-        let (shown, _) = crate::render::scene::canvas_colors(ed.doc.background, light_canvas);
-        let has_override = ed.doc.background.is_some();
-        let reset_w = 52.0;
-        let color_w = if has_override {
-            (ui.available_width() - reset_w - GAP).max(60.0)
-        } else {
-            ui.available_width()
-        };
-        if let Some(c) = rgb_color_field(
-            ui,
-            ed,
-            "page-color-hex",
-            shown,
-            color_w,
-            "Canvas color for this page",
-            false,
-        ) {
-            ed.set_page_background(Some(Color::rgb(c.r, c.g, c.b)));
-        }
-        if has_override
-            && action_button(ui, "Reset", reset_w)
-                .on_hover_text("Follow the app's canvas color")
-                .clicked()
-        {
-            ed.set_page_background(None);
-            ed.history.seal();
-        }
-    });
+    let count = format!("{} layers", ed.doc.nodes.len());
+    accordion_section(
+        ui,
+        "empty-page",
+        "Page",
+        true,
+        false,
+        None,
+        |ui| {
+            ui.label(
+                RichText::new(&count)
+                    .size(theme::SECONDARY)
+                    .color(theme::pal(ui).secondary),
+            );
+        },
+        |ui| {
+            row(ui, "Name", |ui| {
+                let mut name = ed.page_name().to_string();
+                let w = ui.available_width();
+                let r = text_input(
+                    ui,
+                    "page-name",
+                    &mut name,
+                    "Page name",
+                    w,
+                    false,
+                    egui::Align::Min,
+                );
+                if r.changed() {
+                    let i = ed.active_page;
+                    ed.rename_page(i, &name);
+                }
+                seal_on_release(ed, &r);
+            });
+            row(ui, "Color", |ui| {
+                let (shown, _) =
+                    crate::render::scene::canvas_colors(ed.doc.background, light_canvas);
+                let has_override = ed.doc.background.is_some();
+                let reset_w = 52.0;
+                let color_w = if has_override {
+                    (ui.available_width() - reset_w - GAP).max(60.0)
+                } else {
+                    ui.available_width()
+                };
+                if let Some(c) = rgb_color_field(
+                    ui,
+                    ed,
+                    "page-color-hex",
+                    shown,
+                    color_w,
+                    "Canvas color for this page",
+                    false,
+                ) {
+                    ed.set_page_background(Some(Color::rgb(c.r, c.g, c.b)));
+                }
+                if has_override
+                    && action_button(ui, "Reset", reset_w)
+                        .on_hover_text("Follow the app's canvas color")
+                        .clicked()
+                {
+                    ed.set_page_background(None);
+                    ed.history.seal();
+                }
+            });
+        },
+    );
 }
 
 fn header(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
@@ -2028,89 +2254,103 @@ fn align_row(ui: &mut Ui, ed: &mut Editor) {
 
 /// Position: alignment, X and Y, and the constraints a child of a frame resizes by.
 fn position(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
-    section_header(ui, "Position", |_| {});
-    align_row(ui, ed);
-    if ids.len() == 1 {
-        let r = first.rect;
-        grid_row(ui, |ui| {
-            let [w1, w2] = split_cols::<2>(ui.available_width());
-            if let Some(v) = num_field(ui, ed, "X", r.x, 1.0, f64::MIN..=f64::MAX, w1) {
-                apply(ed, "x", ids, |n| n.rect.x = v);
+    accordion_section(
+        ui,
+        "selected-position",
+        "Position",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            align_row(ui, ed);
+            if ids.len() == 1 {
+                let r = first.rect;
+                grid_row(ui, |ui| {
+                    let [w1, w2] = split_cols::<2>(ui.available_width());
+                    if let Some(v) = num_field(ui, ed, "X", r.x, 1.0, f64::MIN..=f64::MAX, w1) {
+                        apply(ed, "x", ids, |n| n.rect.x = v);
+                    }
+                    if let Some(v) = num_field(ui, ed, "Y", r.y, 1.0, f64::MIN..=f64::MAX, w2) {
+                        apply(ed, "y", ids, |n| n.rect.y = v);
+                    }
+                });
             }
-            if let Some(v) = num_field(ui, ed, "Y", r.y, 1.0, f64::MIN..=f64::MAX, w2) {
-                apply(ed, "y", ids, |n| n.rect.y = v);
-            }
-        });
-    }
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        if let Some(v) = num_input_with(
-            ui,
-            ed,
-            "R",
-            "°",
-            NumMode {
-                mixed: mixed(ed, ids, |n| n.rotation),
-                ..NumMode::default()
-            },
-            first.rotation,
-            1.0,
-            -3600.0..=3600.0,
-            w1,
-        ) {
-            let deg = crate::geom::normalize_degrees(v);
-            apply(ed, "rotation", ids, |n| n.rotation = deg);
-        }
-        let [b1, b2] = split_cols::<2>(w2);
-        if action_button(ui, "-90°", b1)
-            .on_hover_text("Rotate 90° counter-clockwise")
-            .clicked()
-        {
-            apply(ed, "rotation", ids, |n| {
-                n.rotation = crate::geom::normalize_degrees(n.rotation - 90.0);
+            grid_row(ui, |ui| {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                if let Some(v) = num_input_with(
+                    ui,
+                    ed,
+                    "R",
+                    "°",
+                    NumMode {
+                        mixed: mixed(ed, ids, |n| n.rotation),
+                        ..NumMode::default()
+                    },
+                    first.rotation,
+                    1.0,
+                    -3600.0..=3600.0,
+                    w1,
+                ) {
+                    let deg = crate::geom::normalize_degrees(v);
+                    apply(ed, "rotation", ids, |n| n.rotation = deg);
+                }
+                let [b1, b2] = split_cols::<2>(w2);
+                if action_button(ui, "-90°", b1)
+                    .on_hover_text("Rotate 90° counter-clockwise")
+                    .clicked()
+                {
+                    apply(ed, "rotation", ids, |n| {
+                        n.rotation = crate::geom::normalize_degrees(n.rotation - 90.0);
+                    });
+                    ed.history.seal();
+                }
+                if action_button(ui, "+90°", b2)
+                    .on_hover_text("Rotate 90° clockwise")
+                    .clicked()
+                {
+                    apply(ed, "rotation", ids, |n| {
+                        n.rotation = crate::geom::normalize_degrees(n.rotation + 90.0);
+                    });
+                    ed.history.seal();
+                }
             });
-            ed.history.seal();
-        }
-        if action_button(ui, "+90°", b2)
-            .on_hover_text("Rotate 90° clockwise")
-            .clicked()
-        {
-            apply(ed, "rotation", ids, |n| {
-                n.rotation = crate::geom::normalize_degrees(n.rotation + 90.0);
-            });
-            ed.history.seal();
-        }
-    });
-    let parent = first.parent.and_then(|p| ed.doc.get(p)).cloned();
-    let in_auto = parent.as_ref().is_some_and(|p| p.layout.is_some());
-    let constrained =
-        parent.as_ref().is_some_and(|p| p.is_frame()) && (!in_auto || first.layout_child.absolute);
-    if constrained {
-        let opts_h = [
-            (Constraint::Min, "Left"),
-            (Constraint::Max, "Right"),
-            (Constraint::Stretch, "Left & right"),
-            (Constraint::Center, "Center"),
-            (Constraint::Scale, "Scale"),
-        ];
-        let opts_v = [
-            (Constraint::Min, "Top"),
-            (Constraint::Max, "Bottom"),
-            (Constraint::Stretch, "Top & bottom"),
-            (Constraint::Center, "Center"),
-            (Constraint::Scale, "Scale"),
-        ];
-        caption(ui, "Constraints");
-        grid_row(ui, |ui| {
-            let [w1, w2] = split_cols::<2>(ui.available_width());
-            if let Some(v) = combo(ui, "con-h", first.layout_child.constraints.h, &opts_h, w1) {
-                apply(ed, "layout", ids, |n| n.layout_child.constraints.h = v);
+            let parent = first.parent.and_then(|p| ed.doc.get(p)).cloned();
+            let in_auto = parent.as_ref().is_some_and(|p| p.layout.is_some());
+            let constrained = parent.as_ref().is_some_and(|p| p.is_frame())
+                && (!in_auto || first.layout_child.absolute);
+            if constrained {
+                let opts_h = [
+                    (Constraint::Min, "Left"),
+                    (Constraint::Max, "Right"),
+                    (Constraint::Stretch, "Left & right"),
+                    (Constraint::Center, "Center"),
+                    (Constraint::Scale, "Scale"),
+                ];
+                let opts_v = [
+                    (Constraint::Min, "Top"),
+                    (Constraint::Max, "Bottom"),
+                    (Constraint::Stretch, "Top & bottom"),
+                    (Constraint::Center, "Center"),
+                    (Constraint::Scale, "Scale"),
+                ];
+                caption(ui, "Constraints");
+                grid_row(ui, |ui| {
+                    let [w1, w2] = split_cols::<2>(ui.available_width());
+                    if let Some(v) =
+                        combo(ui, "con-h", first.layout_child.constraints.h, &opts_h, w1)
+                    {
+                        apply(ed, "layout", ids, |n| n.layout_child.constraints.h = v);
+                    }
+                    if let Some(v) =
+                        combo(ui, "con-v", first.layout_child.constraints.v, &opts_v, w2)
+                    {
+                        apply(ed, "layout", ids, |n| n.layout_child.constraints.v = v);
+                    }
+                });
             }
-            if let Some(v) = combo(ui, "con-v", first.layout_child.constraints.v, &opts_v, w2) {
-                apply(ed, "layout", ids, |n| n.layout_child.constraints.v = v);
-            }
-        });
-    }
+        },
+    );
 }
 
 /// A small secondary caption above a row, for controls without room for an inline label.
@@ -2132,79 +2372,91 @@ fn layout_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
     } else {
         "Layout"
     };
-    section_header(ui, title, |ui| {
+    let id = ui.id().with(("inspector-fold", "selected-layout"));
+    let mut toggle_auto = false;
+    let (_, open) = accordion_header(ui, id, title, false, true, false, None, |ui| {
         if auto.is_some() {
             if add_remove(ui, false, "Remove auto layout (⌥⇧A)") {
-                ed.remove_auto_layout();
+                toggle_auto = true;
             }
         } else if add_remove(ui, true, "Add auto layout (⇧A)") {
-            ed.add_auto_layout();
+            toggle_auto = true;
         }
     });
-    if let Some(l) = auto {
-        auto_layout_direction(ui, ed, ids, &l);
-    }
-    if ids.len() == 1 {
-        let r = first.rect;
-        grid_row(ui, |ui| {
-            let [w1, w2] = split_cols::<2>(ui.available_width());
-            if let Some(v) = num_field(ui, ed, "W", r.w, 1.0, 0.0..=1e6, w1) {
-                resize(ed, ids[0], v2(v, r.h));
-            }
-            let text = matches!(first.kind, NodeKind::Text { .. });
-            ui.add_enabled_ui(!text, |ui| {
-                if let Some(v) = num_field(ui, ed, "H", r.h, 1.0, 0.0..=1e6, w2) {
-                    resize(ed, ids[0], v2(r.w, v));
-                }
-            });
-        });
-    }
-    child_layout(ui, ed, ids, first);
-    match first.kind {
-        NodeKind::Polygon { sides } => {
-            grid_row(ui, |ui| {
-                let [w, _] = split_cols::<2>(ui.available_width());
-                if let Some(v) = num_field(ui, ed, "Sides", sides as f64, 0.1, 3.0..=60.0, w) {
-                    apply(ed, "sides", ids, |n| {
-                        if let NodeKind::Polygon { sides } = &mut n.kind {
-                            *sides = v.round() as u32;
-                        }
-                    });
-                }
-            });
+    if toggle_auto {
+        if auto.is_some() {
+            ed.remove_auto_layout();
+        } else {
+            ed.add_auto_layout();
         }
-        NodeKind::Star { points, inner } => {
+    }
+    animated_body(ui, id, open, |ui| {
+        if let Some(l) = auto {
+            auto_layout_direction(ui, ed, ids, &l);
+        }
+        if ids.len() == 1 {
+            let r = first.rect;
             grid_row(ui, |ui| {
                 let [w1, w2] = split_cols::<2>(ui.available_width());
-                if let Some(v) = num_field(ui, ed, "Points", points as f64, 0.1, 3.0..=60.0, w1) {
-                    apply(ed, "points", ids, |n| {
-                        if let NodeKind::Star { points, .. } = &mut n.kind {
-                            *points = v.round() as u32;
-                        }
-                    });
+                if let Some(v) = num_field(ui, ed, "W", r.w, 1.0, 0.0..=1e6, w1) {
+                    resize(ed, ids[0], v2(v, r.h));
                 }
-                if let Some(v) =
-                    num_input(ui, ed, "Ratio", "%", inner * 100.0, 0.5, 1.0..=100.0, w2)
-                {
-                    apply(ed, "ratio", ids, |n| {
-                        if let NodeKind::Star { inner, .. } = &mut n.kind {
-                            *inner = v / 100.0;
-                        }
-                    });
-                }
+                let text = matches!(first.kind, NodeKind::Text { .. });
+                ui.add_enabled_ui(!text, |ui| {
+                    if let Some(v) = num_field(ui, ed, "H", r.h, 1.0, 0.0..=1e6, w2) {
+                        resize(ed, ids[0], v2(r.w, v));
+                    }
+                });
             });
         }
-        _ => {}
-    }
-    if let Some(l) = auto {
-        auto_layout(ui, ed, ids, first, &l);
-    }
-    if let NodeKind::Frame { clip } = first.kind {
-        let mut c = clip;
-        if ui.checkbox(&mut c, "Clip content").changed() {
-            apply(ed, "clip", ids, |n| n.kind = NodeKind::Frame { clip: c });
+        child_layout(ui, ed, ids, first);
+        match first.kind {
+            NodeKind::Polygon { sides } => {
+                grid_row(ui, |ui| {
+                    let [w, _] = split_cols::<2>(ui.available_width());
+                    if let Some(v) = num_field(ui, ed, "Sides", sides as f64, 0.1, 3.0..=60.0, w) {
+                        apply(ed, "sides", ids, |n| {
+                            if let NodeKind::Polygon { sides } = &mut n.kind {
+                                *sides = v.round() as u32;
+                            }
+                        });
+                    }
+                });
+            }
+            NodeKind::Star { points, inner } => {
+                grid_row(ui, |ui| {
+                    let [w1, w2] = split_cols::<2>(ui.available_width());
+                    if let Some(v) = num_field(ui, ed, "Points", points as f64, 0.1, 3.0..=60.0, w1)
+                    {
+                        apply(ed, "points", ids, |n| {
+                            if let NodeKind::Star { points, .. } = &mut n.kind {
+                                *points = v.round() as u32;
+                            }
+                        });
+                    }
+                    if let Some(v) =
+                        num_input(ui, ed, "Ratio", "%", inner * 100.0, 0.5, 1.0..=100.0, w2)
+                    {
+                        apply(ed, "ratio", ids, |n| {
+                            if let NodeKind::Star { inner, .. } = &mut n.kind {
+                                *inner = v / 100.0;
+                            }
+                        });
+                    }
+                });
+            }
+            _ => {}
         }
-    }
+        if let Some(l) = auto {
+            auto_layout(ui, ed, ids, first, &l);
+        }
+        if let NodeKind::Frame { clip } = first.kind {
+            let mut c = clip;
+            if ui.checkbox(&mut c, "Clip content").changed() {
+                apply(ed, "clip", ids, |n| n.kind = NodeKind::Frame { clip: c });
+            }
+        }
+    });
 }
 
 /// Resize through the layout engine so constraints and auto layout follow.
@@ -2520,256 +2772,267 @@ fn text_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
         return;
     };
     let editing_range = ed.text_selection().is_some();
-    ui.horizontal(|ui| {
-        ui.set_min_height(FIELD_H);
-        ui.label(title_text("Typography"));
-        if editing_range {
-            ui.label(
-                RichText::new("selection")
-                    .size(theme::SECONDARY)
-                    .color(theme::pal(ui).secondary),
-            );
-        }
-    });
-    let cs = ed.current_char_style();
-    let cur_family = first
-        .text_style
-        .font_family
-        .as_deref()
-        .and_then(|css| crate::fonts::families(css).next())
-        .unwrap_or("Inter");
-    let family_mixed = mixed(ed, ids, |n| {
-        n.text_style
-            .font_family
-            .as_deref()
-            .and_then(|css| crate::fonts::families(css).next())
-            .unwrap_or("Inter")
-            .to_ascii_lowercase()
-    });
-    grid_row(ui, |ui| {
-        let w = ui.available_width();
-        picker::field(ui, ed, ids, first, "fontFamily", w, |ui, ed, fw| {
-            let popup_id = ui.id().with("font-family-popup");
-            let query_id = popup_id.with("query");
-            let label = if family_mixed { "Mixed" } else { cur_family };
-            let resp =
-                dropdown_button(ui, popup_id, label, family_mixed, fw).on_hover_text("Font family");
-            if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
-                ui.data_mut(|d| d.remove::<String>(query_id));
+    accordion_section(
+        ui,
+        "selected-typography",
+        "Typography",
+        true,
+        false,
+        None,
+        |ui| {
+            if editing_range {
+                ui.label(
+                    RichText::new("selection")
+                        .size(theme::SECONDARY)
+                        .color(theme::pal(ui).secondary),
+                );
             }
-            egui::Popup::menu(&resp)
-                .id(popup_id)
-                .width(fw.max(180.0))
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
-                    let mut query = ui
-                        .data(|d| d.get_temp::<String>(query_id))
-                        .unwrap_or_default();
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut query)
-                            .hint_text("Search fonts…")
-                            .desired_width(f32::INFINITY),
-                    );
-                    if edit.changed() || !query.is_empty() {
-                        ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
-                    } else {
+        },
+        |ui| {
+            let cs = ed.current_char_style();
+            let cur_family = first
+                .text_style
+                .font_family
+                .as_deref()
+                .and_then(|css| crate::fonts::families(css).next())
+                .unwrap_or("Inter");
+            let family_mixed = mixed(ed, ids, |n| {
+                n.text_style
+                    .font_family
+                    .as_deref()
+                    .and_then(|css| crate::fonts::families(css).next())
+                    .unwrap_or("Inter")
+                    .to_ascii_lowercase()
+            });
+            grid_row(ui, |ui| {
+                let w = ui.available_width();
+                picker::field(ui, ed, ids, first, "fontFamily", w, |ui, ed, fw| {
+                    let popup_id = ui.id().with("font-family-popup");
+                    let query_id = popup_id.with("query");
+                    let search_id = popup_id.with("search");
+                    let label = if family_mixed { "Mixed" } else { cur_family };
+                    let resp = dropdown_button(ui, popup_id, label, family_mixed, fw)
+                        .on_hover_text("Font family");
+                    if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
                         ui.data_mut(|d| d.remove::<String>(query_id));
                     }
-                    ui.add_space(4.0);
-                    let needle = query.trim().to_ascii_lowercase();
-                    egui::ScrollArea::vertical()
+                    super::dropdown::Dropdown::new(&resp)
+                        .id(popup_id)
+                        .min_width(fw.max(200.0))
                         .max_height(240.0)
-                        .show(ui, |ui| {
-                            let mut any = false;
-                            for fam in crate::fonts::installed_families() {
-                                if !needle.is_empty() && !fam.to_ascii_lowercase().contains(&needle)
-                                {
-                                    continue;
-                                }
-                                any = true;
-                                let selected =
-                                    !family_mixed && fam.eq_ignore_ascii_case(cur_family);
-                                if ui.selectable_label(selected, fam).clicked() {
-                                    let val =
-                                        (!fam.eq_ignore_ascii_case("inter")).then(|| fam.clone());
-                                    ed.set_font_family(ids, val);
-                                    ui.data_mut(|d| d.remove::<String>(query_id));
-                                    ui.close();
-                                }
-                            }
-                            if !any {
-                                ui.label(
-                                    RichText::new("No matching fonts")
-                                        .size(theme::SECONDARY)
-                                        .color(theme::pal(ui).secondary),
+                        .close_on_click_outside()
+                        .show_skeleton(
+                            ui,
+                            |ui| {
+                                let mut query = ui
+                                    .data(|d| d.get_temp::<String>(query_id))
+                                    .unwrap_or_default();
+                                let edit = super::dropdown::search_input(
+                                    ui,
+                                    search_id,
+                                    &mut query,
+                                    "Search fonts…",
                                 );
-                            }
-                        });
+                                if edit.changed() || !query.is_empty() {
+                                    ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
+                                } else {
+                                    ui.data_mut(|d| d.remove::<String>(query_id));
+                                }
+                                ui.add_space(4.0);
+                            },
+                            |m| {
+                                let needle = m
+                                    .ui()
+                                    .data(|d| d.get_temp::<String>(query_id))
+                                    .unwrap_or_default()
+                                    .trim()
+                                    .to_ascii_lowercase();
+                                let mut any = false;
+                                for fam in crate::fonts::installed_families() {
+                                    if !needle.is_empty()
+                                        && !fam.to_ascii_lowercase().contains(&needle)
+                                    {
+                                        continue;
+                                    }
+                                    any = true;
+                                    let selected =
+                                        !family_mixed && fam.eq_ignore_ascii_case(cur_family);
+                                    if m.option(selected, fam) {
+                                        let val = (!fam.eq_ignore_ascii_case("inter"))
+                                            .then(|| fam.clone());
+                                        ed.set_font_family(ids, val);
+                                        m.ui().data_mut(|d| d.remove::<String>(query_id));
+                                    }
+                                }
+                                if !any {
+                                    m.empty("No matching fonts");
+                                }
+                            },
+                            |_| {},
+                        );
                 });
-        });
-    });
-    grid_row(ui, |ui| {
-        let w = ui.available_width();
-        let cur_weight = first.text_style.weight();
-        let weight_mixed = ed.text_edit.is_none() && mixed(ed, ids, |n| n.text_style.weight());
-        picker::field(ui, ed, ids, first, "fontWeight", w, |ui, ed, fw| {
-            let popup_id = ui.id().with("font-weight-popup");
-            let label = if weight_mixed {
-                "Mixed".to_string()
-            } else {
-                crate::fonts::weight_label(cur_weight).into_owned()
-            };
-            let resp = dropdown_button(ui, popup_id, &label, weight_mixed, fw)
-                .on_hover_text("Font weight");
-            egui::Popup::menu(&resp)
-                .id(popup_id)
-                .width(fw.max(140.0))
-                .show(|ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(ui.spacing().combo_height)
-                        .show(ui, |ui| {
+            });
+            grid_row(ui, |ui| {
+                let w = ui.available_width();
+                let cur_weight = first.text_style.weight();
+                let weight_mixed =
+                    ed.text_edit.is_none() && mixed(ed, ids, |n| n.text_style.weight());
+                picker::field(ui, ed, ids, first, "fontWeight", w, |ui, ed, fw| {
+                    let popup_id = ui.id().with("font-weight-popup");
+                    let label = if weight_mixed {
+                        "Mixed".to_string()
+                    } else {
+                        crate::fonts::weight_label(cur_weight).into_owned()
+                    };
+                    let resp = dropdown_button(ui, popup_id, &label, weight_mixed, fw)
+                        .on_hover_text("Font weight");
+                    super::dropdown::Dropdown::new(&resp)
+                        .id(popup_id)
+                        .min_width(fw)
+                        .show(ui, |m| {
                             for w_val in crate::fonts::weights(cur_family) {
                                 let text =
                                     format!("{} ({w_val})", crate::fonts::weight_label(w_val));
-                                if ui
-                                    .selectable_label(!weight_mixed && cur_weight == w_val, text)
-                                    .clicked()
-                                {
+                                if m.option(!weight_mixed && cur_weight == w_val, &text) {
                                     ed.set_font_weight(ids, w_val);
-                                    ui.close();
                                 }
                             }
                         });
                 });
-        });
-    });
-    grid_row(ui, |ui| {
-        let w = ui.available_width();
-        let c = cs.map(|c| c.color).unwrap_or(Color::INK);
-        // Across layers there is no one color; inside a text edit the caret's style rules.
-        let across = ed.text_edit.is_none();
-        let top = |n: &Node| n.style.fills.last().map(|p| p.preview_color());
-        let mix = ChipMixed {
-            color: across && mixed(ed, ids, |n| top(n).map(|c| (c.r, c.g, c.b))),
-            alpha: across && mixed(ed, ids, |n| top(n).map(|c| c.a)),
-        };
-        picker::field(ui, ed, ids, first, "color", w, |ui, ed, fw| {
-            if let Some(nc) = color_chip_with(ui, ed, c, fw, None, mix).color {
-                ed.style_text("color", |s| s.color = Some(nc));
-            }
-        });
-    });
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        let size = cs.map_or(*font_size, |c| c.size);
-        picker::field(ui, ed, ids, first, "fontSize", w1, |ui, ed, fw| {
-            let mode = NumMode {
-                mixed: ed.text_edit.is_none() && mixed(ed, ids, |n| n.kind.font_size()),
-                ..Default::default()
-            };
-            if let Some(v) = num_field_with(ui, ed, "Size", mode, size, 0.5, 1.0..=1000.0, fw) {
-                ed.style_text("font size", |s| s.size = Some(v));
-            }
-        });
-        let lh = first.text_style.line_height.unwrap_or(0.0) * 100.0;
-        let mode = NumMode {
-            mixed: mixed(ed, ids, |n| n.text_style.line_height),
-            auto_zero: true,
-        };
-        if let Some(v) = num_input_with(ui, ed, "Line", "%", mode, lh, 1.0, 0.0..=1000.0, w2) {
-            apply(ed, "line height", ids, |n| {
-                n.text_style.line_height = (v > 0.0).then_some(v / 100.0)
             });
-        }
-    });
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        let mode = NumMode {
-            mixed: mixed(ed, ids, |n| n.text_style.letter_spacing),
-            ..Default::default()
-        };
-        if let Some(v) = num_field_with(
-            ui,
-            ed,
-            "Letter",
-            mode,
-            first.text_style.letter_spacing,
-            0.1,
-            -50.0..=200.0,
-            w1,
-        ) {
-            apply(ed, "letter spacing", ids, |n| {
-                n.text_style.letter_spacing = v
+            grid_row(ui, |ui| {
+                let w = ui.available_width();
+                let c = cs.map(|c| c.color).unwrap_or(Color::INK);
+                // Across layers there is no one color; inside a text edit the caret's style rules.
+                let across = ed.text_edit.is_none();
+                let top = |n: &Node| n.style.fills.last().map(|p| p.preview_color());
+                let mix = ChipMixed {
+                    color: across && mixed(ed, ids, |n| top(n).map(|c| (c.r, c.g, c.b))),
+                    alpha: across && mixed(ed, ids, |n| top(n).map(|c| c.a)),
+                };
+                picker::field(ui, ed, ids, first, "color", w, |ui, ed, fw| {
+                    if let Some(nc) = color_chip_with(ui, ed, c, fw, None, mix).color {
+                        ed.style_text("color", |s| s.color = Some(nc));
+                    }
+                });
             });
-        }
-        let align_opts = [
-            (TextAlign::Left, theme::Icon::AlignLeft, "Align left"),
-            (TextAlign::Center, theme::Icon::AlignHCenter, "Align center"),
-            (TextAlign::Right, theme::Icon::AlignRight, "Align right"),
-        ];
-        if let Some(idx) = segmented_icons(
-            ui,
-            w2,
-            &align_opts.map(|(a, ic, tip)| (ic, *align == a, tip)),
-        ) {
-            let a = align_opts[idx].0;
-            apply(ed, "align", ids, |n| {
-                if let NodeKind::Text { align, .. } = &mut n.kind {
-                    *align = a;
+            grid_row(ui, |ui| {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                let size = cs.map_or(*font_size, |c| c.size);
+                picker::field(ui, ed, ids, first, "fontSize", w1, |ui, ed, fw| {
+                    let mode = NumMode {
+                        mixed: ed.text_edit.is_none() && mixed(ed, ids, |n| n.kind.font_size()),
+                        ..Default::default()
+                    };
+                    if let Some(v) =
+                        num_field_with(ui, ed, "Size", mode, size, 0.5, 1.0..=1000.0, fw)
+                    {
+                        ed.style_text("font size", |s| s.size = Some(v));
+                    }
+                });
+                let lh = first.text_style.line_height.unwrap_or(0.0) * 100.0;
+                let mode = NumMode {
+                    mixed: mixed(ed, ids, |n| n.text_style.line_height),
+                    auto_zero: true,
+                };
+                if let Some(v) =
+                    num_input_with(ui, ed, "Line", "%", mode, lh, 1.0, 0.0..=1000.0, w2)
+                {
+                    apply(ed, "line height", ids, |n| {
+                        n.text_style.line_height = (v > 0.0).then_some(v / 100.0)
+                    });
                 }
             });
-        }
-    });
-    grid_row(ui, |ui| {
-        let [wb, wi, wu, ws] = split_cols::<4>(ui.available_width());
-        if toggle_button(ui, "B", cs.is_some_and(|c| c.bold), wb)
-            .on_hover_text("Bold (⌘B)")
-            .clicked()
-        {
-            ed.toggle_bold();
-        }
-        if toggle_button(ui, "I", cs.is_some_and(|c| c.italic), wi)
-            .on_hover_text("Italic (⌘I)")
-            .clicked()
-        {
-            ed.toggle_italic();
-        }
-        if toggle_button(ui, "U", cs.is_some_and(|c| c.underline), wu)
-            .on_hover_text("Underline (⌘U)")
-            .clicked()
-        {
-            ed.toggle_underline();
-        }
-        if toggle_button(ui, "S", cs.is_some_and(|c| c.strike), ws)
-            .on_hover_text("Strikethrough (⌘⇧X)")
-            .clicked()
-        {
-            ed.toggle_strike();
-        }
-    });
-    if ids.len() == 1 && ed.text_edit.is_none() {
-        let NodeKind::Text { text, .. } = &first.kind else {
-            return;
-        };
-        let mut t = text.clone();
-        let r = ui.add(
-            egui::TextEdit::multiline(&mut t)
-                .desired_rows(2)
-                .margin(FIELD_PADDING)
-                .horizontal_align(egui::Align::Center)
-                .vertical_align(egui::Align::Center)
-                .desired_width(f32::INFINITY),
-        );
-        if r.changed() {
-            apply(ed, "text", ids, |n| {
-                if let NodeKind::Text { text, .. } = &mut n.kind {
-                    *text = t.clone();
+            grid_row(ui, |ui| {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                let mode = NumMode {
+                    mixed: mixed(ed, ids, |n| n.text_style.letter_spacing),
+                    ..Default::default()
+                };
+                if let Some(v) = num_field_with(
+                    ui,
+                    ed,
+                    "Letter",
+                    mode,
+                    first.text_style.letter_spacing,
+                    0.1,
+                    -50.0..=200.0,
+                    w1,
+                ) {
+                    apply(ed, "letter spacing", ids, |n| {
+                        n.text_style.letter_spacing = v
+                    });
                 }
-                n.text_style.spans.retain(|s| s.end <= t.chars().count());
+                let align_opts = [
+                    (TextAlign::Left, theme::Icon::AlignLeft, "Align left"),
+                    (TextAlign::Center, theme::Icon::AlignHCenter, "Align center"),
+                    (TextAlign::Right, theme::Icon::AlignRight, "Align right"),
+                ];
+                if let Some(idx) = segmented_icons(
+                    ui,
+                    w2,
+                    &align_opts.map(|(a, ic, tip)| (ic, *align == a, tip)),
+                ) {
+                    let a = align_opts[idx].0;
+                    apply(ed, "align", ids, |n| {
+                        if let NodeKind::Text { align, .. } = &mut n.kind {
+                            *align = a;
+                        }
+                    });
+                }
             });
-        }
-        seal_on_release(ed, &r);
-    }
+            grid_row(ui, |ui| {
+                let [wb, wi, wu, ws] = split_cols::<4>(ui.available_width());
+                if toggle_button(ui, "B", cs.is_some_and(|c| c.bold), wb)
+                    .on_hover_text("Bold (⌘B)")
+                    .clicked()
+                {
+                    ed.toggle_bold();
+                }
+                if toggle_button(ui, "I", cs.is_some_and(|c| c.italic), wi)
+                    .on_hover_text("Italic (⌘I)")
+                    .clicked()
+                {
+                    ed.toggle_italic();
+                }
+                if toggle_button(ui, "U", cs.is_some_and(|c| c.underline), wu)
+                    .on_hover_text("Underline (⌘U)")
+                    .clicked()
+                {
+                    ed.toggle_underline();
+                }
+                if toggle_button(ui, "S", cs.is_some_and(|c| c.strike), ws)
+                    .on_hover_text("Strikethrough (⌘⇧X)")
+                    .clicked()
+                {
+                    ed.toggle_strike();
+                }
+            });
+            if ids.len() == 1 && ed.text_edit.is_none() {
+                let NodeKind::Text { text, .. } = &first.kind else {
+                    return;
+                };
+                let mut t = text.clone();
+                let r = ui.add(
+                    egui::TextEdit::multiline(&mut t)
+                        .desired_rows(2)
+                        .margin(FIELD_PADDING)
+                        .horizontal_align(egui::Align::Center)
+                        .vertical_align(egui::Align::Center)
+                        .desired_width(f32::INFINITY),
+                );
+                if r.changed() {
+                    apply(ed, "text", ids, |n| {
+                        if let NodeKind::Text { text, .. } = &mut n.kind {
+                            *text = t.clone();
+                        }
+                        n.text_style.spans.retain(|s| s.end <= t.chars().count());
+                    });
+                }
+                seal_on_release(ed, &r);
+            }
+        },
+    );
 }
 
 fn fills(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
@@ -2782,44 +3045,70 @@ fn fills(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
             n.style.fills.push(Paint::solid(c))
         });
     };
+    let is_mixed = mixed(ed, ids, |n| n.style.fills.clone());
+    let summary = if is_mixed {
+        Some("Mixed".to_string())
+    } else {
+        match fills.len() {
+            0 => None,
+            1 => Some("1 fill".to_string()),
+            n => Some(format!("{n} fills")),
+        }
+    };
+    let id = ui.id().with(("inspector-fold", "selected-fill"));
     let mut add = false;
-    let title = section_header_add(ui, "Fill", fills.is_empty(), |ui| {
-        add = add_remove(ui, true, "Add fill");
-    });
+    let (title, open) = accordion_header(
+        ui,
+        id,
+        "Fill",
+        fills.is_empty() && !is_mixed,
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            add = add_remove(ui, true, "Add fill");
+        },
+    );
     if add || title {
+        ui.data_mut(|d| d.insert_temp(id, true));
         add_fill(ed);
     }
-    if mixed(ed, ids, |n| n.style.fills.clone()) {
-        if replace_mixed(ui, "fills") {
-            apply_unlinking(ed, "fills", ids, &["background"], |n| {
-                n.style.fills = fills.clone()
-            });
-        }
+    if fills.is_empty() && !is_mixed {
         return;
     }
-    // Top fill first, as in Figma, so a drop on a row's upper half lands above it in paint
-    // order (a higher slot).
-    let mut moved = None;
-    for i in (0..fills.len()).rev() {
-        let p = fills[i].clone();
-        ui.push_id(i, |ui| {
-            reorder::row(
-                ui,
-                "fills",
-                i,
-                (i + 1, i),
-                fills.len() > 1,
-                &mut moved,
-                |ui, grip| fill_row(ui, ed, ids, first, i, &p, grip),
-            )
-        });
-    }
-    if let Some((from, slot)) = moved {
-        apply_unlinking(ed, "fills", ids, &["background"], |n| {
-            reorder::move_to_slot(&mut n.style.fills, from, slot)
-        });
-        ed.history.seal();
-    }
+    animated_body(ui, id, open || add, |ui| {
+        if is_mixed {
+            if replace_mixed(ui, "fills") {
+                apply_unlinking(ed, "fills", ids, &["background"], |n| {
+                    n.style.fills = fills.clone()
+                });
+            }
+            return;
+        }
+        // Top fill first, as in Figma, so a drop on a row's upper half lands above it in paint
+        // order (a higher slot).
+        let mut moved = None;
+        for i in (0..fills.len()).rev() {
+            let p = fills[i].clone();
+            ui.push_id(i, |ui| {
+                reorder::row(
+                    ui,
+                    "fills",
+                    i,
+                    (i + 1, i),
+                    fills.len() > 1,
+                    &mut moved,
+                    |ui, grip| fill_row(ui, ed, ids, first, i, &p, grip),
+                )
+            });
+        }
+        if let Some((from, slot)) = moved {
+            apply_unlinking(ed, "fills", ids, &["background"], |n| {
+                reorder::move_to_slot(&mut n.style.fills, from, slot)
+            });
+            ed.history.seal();
+        }
+    });
 }
 
 fn fill_row(
@@ -3013,12 +3302,20 @@ fn stroke(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
     let s = &first.style;
     // Boxes get CSS border vocabulary, as in Paper; other shapes keep "Stroke".
     let boxy = matches!(first.kind, NodeKind::Rect | NodeKind::Frame { .. });
+    let id = ui.id().with(("inspector-fold", "selected-stroke"));
+    let summary = s
+        .stroke
+        .map(|_| format!("{}px", num_text(s.stroke_width, false)));
     let mut add = false;
     let mut remove = false;
-    let title = section_header_add(
+    let (title, open) = accordion_header(
         ui,
+        id,
         if boxy { "Border" } else { "Stroke" },
         s.stroke.is_none(),
+        true,
+        false,
+        summary.as_deref(),
         |ui| {
             if s.stroke.is_some() {
                 remove = add_remove(ui, false, "Remove stroke");
@@ -3033,180 +3330,205 @@ fn stroke(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
             n.style.stroke_side_colors = None;
         });
     } else if add || title {
+        ui.data_mut(|d| d.insert_temp(id, true));
         apply(ed, "stroke", ids, |n| n.style.stroke = Some(Color::INK));
     }
     let Some(c) = s.stroke else { return };
-    grid_row(ui, |ui| {
-        let w = ui.available_width();
-        let mix = ChipMixed {
-            color: mixed(ed, ids, |n| n.style.stroke.map(|c| (c.r, c.g, c.b))),
-            alpha: mixed(ed, ids, |n| n.style.stroke.map(|c| c.a)),
-        };
-        if let Some(nc) = color_chip_with(ui, ed, c, w, None, mix).color {
-            apply(ed, "stroke", ids, |n| n.style.stroke = Some(nc));
-        }
-    });
-    if let Some(sw) = s.stroke_sides {
-        border_widths(ui, ed, ids, first, sw);
-    } else {
+    animated_body(ui, id, open || add, |ui| {
         grid_row(ui, |ui| {
-            let main_w = if boxy {
-                row_main_w(ui, 1)
-            } else {
-                ui.available_width()
+            let w = ui.available_width();
+            let mix = ChipMixed {
+                color: mixed(ed, ids, |n| n.style.stroke.map(|c| (c.r, c.g, c.b))),
+                alpha: mixed(ed, ids, |n| n.style.stroke.map(|c| c.a)),
             };
-            let [w1, w2] = split_cols::<2>(main_w);
-            let mode = NumMode {
-                mixed: mixed(ed, ids, |n| n.style.stroke_width),
-                ..Default::default()
-            };
-            if let Some(v) =
-                num_field_with(ui, ed, "Weight", mode, s.stroke_width, 0.1, 0.0..=500.0, w1)
-            {
-                apply(ed, "stroke width", ids, |n| n.style.stroke_width = v);
-            }
-            let al = [
-                (StrokeAlign::Inside, "Inside"),
-                (StrokeAlign::Center, "Center"),
-                (StrokeAlign::Outside, "Outside"),
-            ];
-            if let Some(v) = combo(ui, "salign", s.stroke_align, &al, w2) {
-                apply(ed, "stroke align", ids, |n| n.style.stroke_align = v);
-            }
-            if boxy && icon_btn(ui, theme::Icon::Corners, false, "Set each side's width") {
-                apply(ed, "stroke width", ids, |n| {
-                    n.style.stroke_sides = Some([n.style.stroke_width; 4]);
-                    n.style.stroke_align = StrokeAlign::Inside;
-                });
+            if let Some(nc) = color_chip_with(ui, ed, c, w, None, mix).color {
+                apply(ed, "stroke", ids, |n| n.style.stroke = Some(nc));
             }
         });
-    }
-    grid_row(ui, |ui| {
-        let [w1, w2, w3] = split_cols::<3>(ui.available_width());
-        let dash_kind = match s.dash.as_slice() {
-            [] => 0u8,
-            [a, _] if *a <= 2.0 => 2,
-            _ => 1,
-        };
-        let dashes = [(0u8, "Solid"), (1, "Dashed"), (2, "Dotted")];
-        if let Some(k) = combo(ui, "dash", dash_kind, &dashes, w1) {
-            let sw = s.stroke_width.max(1.0);
-            apply(ed, "dash", ids, |n| {
-                n.style.dash = match k {
-                    0 => vec![],
-                    1 => vec![sw * 4.0, sw * 3.0],
-                    _ => vec![sw.min(2.0), sw * 2.5],
+        if let Some(sw) = s.stroke_sides {
+            border_widths(ui, ed, ids, first, sw);
+        } else {
+            grid_row(ui, |ui| {
+                let main_w = if boxy {
+                    row_main_w(ui, 1)
+                } else {
+                    ui.available_width()
                 };
-                if k == 2 {
-                    n.style.cap = Cap::Round;
+                let [w1, w2] = split_cols::<2>(main_w);
+                let mode = NumMode {
+                    mixed: mixed(ed, ids, |n| n.style.stroke_width),
+                    ..Default::default()
+                };
+                if let Some(v) =
+                    num_field_with(ui, ed, "Weight", mode, s.stroke_width, 0.1, 0.0..=500.0, w1)
+                {
+                    apply(ed, "stroke width", ids, |n| n.style.stroke_width = v);
+                }
+                let al = [
+                    (StrokeAlign::Inside, "Inside"),
+                    (StrokeAlign::Center, "Center"),
+                    (StrokeAlign::Outside, "Outside"),
+                ];
+                if let Some(v) = combo(ui, "salign", s.stroke_align, &al, w2) {
+                    apply(ed, "stroke align", ids, |n| n.style.stroke_align = v);
+                }
+                if boxy && icon_btn(ui, theme::Icon::Corners, false, "Set each side's width") {
+                    apply(ed, "stroke width", ids, |n| {
+                        n.style.stroke_sides = Some([n.style.stroke_width; 4]);
+                        n.style.stroke_align = StrokeAlign::Inside;
+                    });
                 }
             });
         }
-        let caps = [
-            (Cap::Butt, "Butt"),
-            (Cap::Round, "Round"),
-            (Cap::Square, "Square"),
-        ];
-        if let Some(v) = combo(ui, "cap", s.cap, &caps, w2) {
-            apply(ed, "cap", ids, |n| n.style.cap = v);
-        }
-        let joins = [
-            (Join::Miter, "Miter"),
-            (Join::Round, "Round"),
-            (Join::Bevel, "Bevel"),
-        ];
-        if let Some(v) = combo(ui, "join", s.join, &joins, w3) {
-            apply(ed, "join", ids, |n| n.style.join = v);
-        }
+        grid_row(ui, |ui| {
+            let [w1, w2, w3] = split_cols::<3>(ui.available_width());
+            let dash_kind = match s.dash.as_slice() {
+                [] => 0u8,
+                [a, _] if *a <= 2.0 => 2,
+                _ => 1,
+            };
+            let dashes = [(0u8, "Solid"), (1, "Dashed"), (2, "Dotted")];
+            if let Some(k) = combo(ui, "dash", dash_kind, &dashes, w1) {
+                let sw = s.stroke_width.max(1.0);
+                apply(ed, "dash", ids, |n| {
+                    n.style.dash = match k {
+                        0 => vec![],
+                        1 => vec![sw * 4.0, sw * 3.0],
+                        _ => vec![sw.min(2.0), sw * 2.5],
+                    };
+                    if k == 2 {
+                        n.style.cap = Cap::Round;
+                    }
+                });
+            }
+            let caps = [
+                (Cap::Butt, "Butt"),
+                (Cap::Round, "Round"),
+                (Cap::Square, "Square"),
+            ];
+            if let Some(v) = combo(ui, "cap", s.cap, &caps, w2) {
+                apply(ed, "cap", ids, |n| n.style.cap = v);
+            }
+            let joins = [
+                (Join::Miter, "Miter"),
+                (Join::Round, "Round"),
+                (Join::Bevel, "Bevel"),
+            ];
+            if let Some(v) = combo(ui, "join", s.join, &joins, w3) {
+                apply(ed, "join", ids, |n| n.style.join = v);
+            }
+        });
+        effects::side_colors(ui, ed, ids, first);
     });
 }
 
 /// Appearance, as in Figma UI3: opacity and blend mode, then corner radius.
 fn appearance(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
-    section_header(ui, "Appearance", |_| {});
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        let op = first.style.opacity * 100.0;
-        let mode = NumMode {
-            mixed: mixed(ed, ids, |n| n.style.opacity),
-            ..Default::default()
-        };
-        if let Some(v) = num_input_with(ui, ed, "Opacity", "%", mode, op, 0.5, 0.0..=100.0, w1) {
-            apply(ed, "opacity", ids, |n| n.style.opacity = v / 100.0);
-        }
-        let opts: Vec<(BlendMode, &str)> = BlendMode::ALL.iter().map(|b| (*b, b.label())).collect();
-        let blend_mixed = mixed(ed, ids, |n| n.style.blend);
-        if let Some(v) = combo_mixed(ui, "blend", first.style.blend, &opts, w2, blend_mixed) {
-            apply(ed, "blend", ids, |n| n.style.blend = v);
-        }
-    });
-    if !matches!(
-        first.kind,
-        NodeKind::Rect | NodeKind::Frame { .. } | NodeKind::Polygon { .. } | NodeKind::Star { .. }
-    ) {
-        return;
-    }
-    let corners_btn = matches!(first.kind, NodeKind::Rect | NodeKind::Frame { .. });
-    let per_corner = first.style.radii.is_some();
-    grid_row(ui, |ui| {
-        let main_w = if corners_btn {
-            row_main_w(ui, 1)
-        } else {
-            ui.available_width()
-        };
-        ui.add_enabled_ui(!per_corner, |ui| {
-            picker::field(ui, ed, ids, first, "borderRadius", main_w, |ui, ed, fw| {
+    accordion_section(
+        ui,
+        "selected-appearance",
+        "Appearance",
+        true,
+        false,
+        None,
+        |_| {},
+        |ui| {
+            grid_row(ui, |ui| {
+                let [w1, w2] = split_cols::<2>(ui.available_width());
+                let op = first.style.opacity * 100.0;
                 let mode = NumMode {
-                    mixed: mixed(ed, ids, |n| n.style.corner_radius),
+                    mixed: mixed(ed, ids, |n| n.style.opacity),
                     ..Default::default()
                 };
-                if let Some(v) = num_field_with(
-                    ui,
-                    ed,
-                    "Radius",
-                    mode,
-                    first.style.corner_radius,
-                    0.5,
-                    0.0..=1e4,
-                    fw,
-                ) {
+                if let Some(v) =
+                    num_input_with(ui, ed, "Opacity", "%", mode, op, 0.5, 0.0..=100.0, w1)
+                {
+                    apply(ed, "opacity", ids, |n| n.style.opacity = v / 100.0);
+                }
+                let opts: Vec<(BlendMode, &str)> =
+                    BlendMode::ALL.iter().map(|b| (*b, b.label())).collect();
+                let blend_mixed = mixed(ed, ids, |n| n.style.blend);
+                if let Some(v) = combo_mixed(ui, "blend", first.style.blend, &opts, w2, blend_mixed)
+                {
+                    apply(ed, "blend", ids, |n| n.style.blend = v);
+                }
+            });
+            if !matches!(
+                first.kind,
+                NodeKind::Rect
+                    | NodeKind::Frame { .. }
+                    | NodeKind::Polygon { .. }
+                    | NodeKind::Star { .. }
+            ) {
+                return;
+            }
+            let corners_btn = matches!(first.kind, NodeKind::Rect | NodeKind::Frame { .. });
+            let per_corner = first.style.radii.is_some();
+            grid_row(ui, |ui| {
+                let main_w = if corners_btn {
+                    row_main_w(ui, 1)
+                } else {
+                    ui.available_width()
+                };
+                ui.add_enabled_ui(!per_corner, |ui| {
+                    picker::field(ui, ed, ids, first, "borderRadius", main_w, |ui, ed, fw| {
+                        let mode = NumMode {
+                            mixed: mixed(ed, ids, |n| n.style.corner_radius),
+                            ..Default::default()
+                        };
+                        if let Some(v) = num_field_with(
+                            ui,
+                            ed,
+                            "Radius",
+                            mode,
+                            first.style.corner_radius,
+                            0.5,
+                            0.0..=1e4,
+                            fw,
+                        ) {
+                            apply_unlinking(ed, "radius", ids, &["borderRadius"], |n| {
+                                n.style.corner_radius = v
+                            });
+                        }
+                    });
+                });
+                if corners_btn
+                    && icon_btn(ui, theme::Icon::Corners, per_corner, "Independent corners")
+                {
                     apply_unlinking(ed, "radius", ids, &["borderRadius"], |n| {
-                        n.style.corner_radius = v
+                        n.style.radii = if n.style.radii.is_some() {
+                            None
+                        } else {
+                            Some([n.style.corner_radius; 4])
+                        }
                     });
                 }
             });
-        });
-        if corners_btn && icon_btn(ui, theme::Icon::Corners, per_corner, "Independent corners") {
-            apply_unlinking(ed, "radius", ids, &["borderRadius"], |n| {
-                n.style.radii = if n.style.radii.is_some() {
-                    None
-                } else {
-                    Some([n.style.corner_radius; 4])
+            if per_corner {
+                let rr = first.style.corner_radii();
+                for pair in [[(0, "TL"), (1, "TR")], [(3, "BL"), (2, "BR")]] {
+                    grid_row(ui, |ui| {
+                        let widths = split_cols::<2>(ui.available_width());
+                        for ((i, p), w) in pair.into_iter().zip(widths) {
+                            let mode = NumMode {
+                                mixed: mixed(ed, ids, |n| n.style.corner_radii()[i]),
+                                ..Default::default()
+                            };
+                            if let Some(v) =
+                                num_field_with(ui, ed, p, mode, rr[i], 0.5, 0.0..=1e4, w)
+                            {
+                                apply_unlinking(ed, "radius", ids, &["borderRadius"], |n| {
+                                    let mut r = n.style.corner_radii();
+                                    r[i] = v;
+                                    n.style.radii = Some(r);
+                                });
+                            }
+                        }
+                    });
                 }
-            });
-        }
-    });
-    if per_corner {
-        let rr = first.style.corner_radii();
-        for pair in [[(0, "TL"), (1, "TR")], [(3, "BL"), (2, "BR")]] {
-            grid_row(ui, |ui| {
-                let widths = split_cols::<2>(ui.available_width());
-                for ((i, p), w) in pair.into_iter().zip(widths) {
-                    let mode = NumMode {
-                        mixed: mixed(ed, ids, |n| n.style.corner_radii()[i]),
-                        ..Default::default()
-                    };
-                    if let Some(v) = num_field_with(ui, ed, p, mode, rr[i], 0.5, 0.0..=1e4, w) {
-                        apply_unlinking(ed, "radius", ids, &["borderRadius"], |n| {
-                            let mut r = n.style.corner_radii();
-                            r[i] = v;
-                            n.style.radii = Some(r);
-                        });
-                    }
-                }
-            });
-        }
-    }
+            }
+        },
+    );
 }
 
 /// Per-side border widths for boxes: a 2x2 grid for top, right, bottom and left
@@ -3288,87 +3610,80 @@ fn outline_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
             }
         });
     };
+    let id = ui.id().with(("inspector-fold", "selected-outline"));
+    let summary = o.map(|o| format!("{}px", num_text(o.width, false)));
     let mut add = false;
     let mut remove = false;
-    let title = section_header_add(ui, "Outline", o.is_none(), |ui| {
-        if o.is_some() {
-            remove = add_remove(ui, false, "Remove outline");
-        } else {
-            add = add_remove(ui, true, "Add outline");
-        }
-    });
+    let (title, open) = accordion_header(
+        ui,
+        id,
+        "Outline",
+        o.is_none(),
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            if o.is_some() {
+                remove = add_remove(ui, false, "Remove outline");
+            } else {
+                add = add_remove(ui, true, "Add outline");
+            }
+        },
+    );
     if remove {
         apply(ed, "outline", ids, |n| n.style.outline = None);
     } else if add || title {
+        ui.data_mut(|d| d.insert_temp(id, true));
         apply(ed, "outline", ids, |n| {
             n.style.outline = Some(Outline::default())
         });
     }
     let Some(o) = o else { return };
-    if mixed(ed, ids, |n| n.style.outline) {
-        if replace_mixed(ui, "outlines") {
-            apply(ed, "outline", ids, |n| n.style.outline = Some(o));
+    animated_body(ui, id, open || add, |ui| {
+        if mixed(ed, ids, |n| n.style.outline) {
+            if replace_mixed(ui, "outlines") {
+                apply(ed, "outline", ids, |n| n.style.outline = Some(o));
+            }
+            return;
         }
-        return;
-    }
-    grid_row(ui, |ui| {
-        let w = row_main_w(ui, 1);
-        if let Some(c) = color_chip(ui, ed, o.color, w, None).color {
-            set(ed, &|o| o.color = c);
-        }
-        if visibility(ui, o.visible) {
-            apply(ed, "outline", ids, |n| {
-                if let Some(o) = &mut n.style.outline {
-                    o.visible = !o.visible;
-                }
-            });
-        }
-    });
-    grid_row(ui, |ui| {
-        let [w1, w2] = split_cols::<2>(ui.available_width());
-        if let Some(v) = num_field(ui, ed, "Width", o.width, 0.1, 0.0..=500.0, w1) {
-            set(ed, &|o| o.width = v);
-        }
-        if let Some(v) = num_field(ui, ed, "Offset", o.offset, 0.1, -500.0..=500.0, w2) {
-            set(ed, &|o| o.offset = v);
-        }
-    });
-    grid_row(ui, |ui| {
-        let [w, _] = split_cols::<2>(ui.available_width());
-        if let Some(v) = combo(ui, "outline-style", o.style, &LINE_STYLES, w) {
-            set(ed, &|o| o.style = v);
-        }
+        grid_row(ui, |ui| {
+            let w = row_main_w(ui, 1);
+            if let Some(c) = color_chip(ui, ed, o.color, w, None).color {
+                set(ed, &|o| o.color = c);
+            }
+            if visibility(ui, o.visible) {
+                apply(ed, "outline", ids, |n| {
+                    if let Some(o) = &mut n.style.outline {
+                        o.visible = !o.visible;
+                    }
+                });
+            }
+        });
+        grid_row(ui, |ui| {
+            let [w1, w2] = split_cols::<2>(ui.available_width());
+            if let Some(v) = num_field(ui, ed, "Width", o.width, 0.1, 0.0..=500.0, w1) {
+                set(ed, &|o| o.width = v);
+            }
+            if let Some(v) = num_field(ui, ed, "Offset", o.offset, 0.1, -500.0..=500.0, w2) {
+                set(ed, &|o| o.offset = v);
+            }
+        });
+        grid_row(ui, |ui| {
+            let [w, _] = split_cols::<2>(ui.available_width());
+            if let Some(v) = combo(ui, "outline-style", o.style, &LINE_STYLES, w) {
+                set(ed, &|o| o.style = v);
+            }
+        });
     });
 }
 
 /// Shadow (outer) or Inner shadow: CSS `box-shadow` entries, listed top first.
 fn shadow_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node, inset: bool) {
-    let (title, noun) = if inset {
-        ("Inner shadow", "inner shadow")
+    let (title, noun, salt) = if inset {
+        ("Inner shadow", "inner shadow", "selected-inner-shadow")
     } else {
-        ("Shadow", "shadow")
+        ("Shadow", "shadow", "selected-shadow")
     };
-    let empty = !first.style.shadows.iter().any(|s| s.inset == inset);
-    let mut add = false;
-    let title_clicked = section_header_add(ui, title, empty, |ui| {
-        add = add_remove(ui, true, &format!("Add {noun}"));
-    });
-    if add || title_clicked {
-        apply(ed, "shadows", ids, |n| {
-            let s = if inset {
-                Shadow {
-                    inset: true,
-                    y: 2.0,
-                    blur: 4.0,
-                    ..Shadow::default()
-                }
-            } else {
-                Shadow::default()
-            };
-            // New entries go on top, like a new fill.
-            n.style.shadows.insert(0, s);
-        });
-    }
     let list: Vec<(usize, Shadow)> = first
         .style
         .shadows
@@ -3385,32 +3700,78 @@ fn shadow_section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node, in
             .filter(|s| s.inset == inset)
             .collect()
     };
-    if mixed(ed, ids, of_kind) {
-        if replace_mixed(ui, &format!("{noun}s")) {
-            let mine: Vec<Shadow> = list.iter().map(|(_, s)| *s).collect();
-            apply(ed, "shadows", ids, |n| {
-                n.style.shadows.retain(|s| s.inset != inset);
-                n.style.shadows.extend(mine.iter().copied());
-            });
+    let is_mixed = mixed(ed, ids, of_kind);
+    let summary = if is_mixed {
+        Some("Mixed".to_string())
+    } else {
+        match list.len() {
+            0 => None,
+            1 => Some(format!("1 {noun}")),
+            n => Some(format!("{n} {noun}s")),
         }
+    };
+    let id = ui.id().with(("inspector-fold", salt));
+    let mut add = false;
+    let (title_clicked, open) = accordion_header(
+        ui,
+        id,
+        title,
+        list.is_empty() && !is_mixed,
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            add = add_remove(ui, true, &format!("Add {noun}"));
+        },
+    );
+    if add || title_clicked {
+        ui.data_mut(|d| d.insert_temp(id, true));
+        apply(ed, "shadows", ids, |n| {
+            let s = if inset {
+                Shadow {
+                    inset: true,
+                    y: 2.0,
+                    blur: 4.0,
+                    ..Shadow::default()
+                }
+            } else {
+                Shadow::default()
+            };
+            // New entries go on top, like a new fill.
+            n.style.shadows.insert(0, s);
+        });
+    }
+    if list.is_empty() && !is_mixed {
         return;
     }
-    let scope = if inset { "shadows-inner" } else { "shadows" };
-    let many = list.len() > 1;
-    let mut moved = None;
-    for (i, sh) in list {
-        ui.push_id(("shadow", inset, i), |ui| {
-            reorder::row(ui, scope, i, (i, i + 1), many, &mut moved, |ui, grip| {
-                shadow_row(ui, ed, ids, i, &sh, noun, grip)
-            })
-        });
-    }
-    if let Some((from, slot)) = moved {
-        apply(ed, "shadows", ids, |n| {
-            reorder::move_to_slot(&mut n.style.shadows, from, slot)
-        });
-        ed.history.seal();
-    }
+    animated_body(ui, id, open || add, |ui| {
+        if is_mixed {
+            if replace_mixed(ui, &format!("{noun}s")) {
+                let mine: Vec<Shadow> = list.iter().map(|(_, s)| *s).collect();
+                apply(ed, "shadows", ids, |n| {
+                    n.style.shadows.retain(|s| s.inset != inset);
+                    n.style.shadows.extend(mine.iter().copied());
+                });
+            }
+            return;
+        }
+        let scope = if inset { "shadows-inner" } else { "shadows" };
+        let many = list.len() > 1;
+        let mut moved = None;
+        for (i, sh) in list {
+            ui.push_id(("shadow", inset, i), |ui| {
+                reorder::row(ui, scope, i, (i, i + 1), many, &mut moved, |ui, grip| {
+                    shadow_row(ui, ed, ids, i, &sh, noun, grip)
+                })
+            });
+        }
+        if let Some((from, slot)) = moved {
+            apply(ed, "shadows", ids, |n| {
+                reorder::move_to_slot(&mut n.style.shadows, from, slot)
+            });
+            ed.history.seal();
+        }
+    });
 }
 
 fn shadow_row(

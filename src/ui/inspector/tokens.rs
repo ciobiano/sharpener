@@ -5,7 +5,8 @@
 //! changed token update on every page (`mcp::tokens::refresh`). Errors show in the status bar.
 
 use super::{
-    ACTION_W, FIELD_H, GAP, grid_row, seal_on_release, section_header, split_cols, text_input,
+    ACTION_W, FIELD_H, GAP, accordion_header, animated_body, grid_row, seal_on_release, split_cols,
+    text_input,
 };
 use crate::editor::Editor;
 use crate::mcp::{css, tokens::refresh};
@@ -75,62 +76,85 @@ enum Edit {
 }
 
 pub fn section(ui: &mut Ui, ed: &mut Editor) {
-    section_header(ui, "Tokens", |ui| {
-        let resp = theme::icon_button(ui, theme::Icon::Plus, FIELD_H, false)
-            .on_hover_text("Add a design token");
-        egui::Popup::menu(&resp).show(|ui| {
-            for kind in TokenType::ALL {
-                if ui.button(kind.label()).clicked() {
-                    let name = new_name(ed, kind);
-                    if ed
-                        .tokens
-                        .create(kind, &name, kind.default_value(), "")
-                        .is_ok()
-                    {
-                        ed.meta_dirty = true;
-                        ed.status = format!("Added token {name}");
+    let summary = match ed.tokens.0.len() {
+        0 => None,
+        1 => Some("1 token".to_string()),
+        n => Some(format!("{n} tokens")),
+    };
+    let id = ui.id().with(("inspector-fold", "empty-tokens"));
+    let mut create_kind = None;
+    let (_, open) = accordion_header(
+        ui,
+        id,
+        "Tokens",
+        false,
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            let resp = theme::icon_button(ui, theme::Icon::Plus, FIELD_H, false)
+                .on_hover_text("Add a design token");
+            crate::ui::dropdown::Dropdown::new(&resp)
+                .auto_width()
+                .show(ui, |m| {
+                    for kind in TokenType::ALL {
+                        if m.action(kind.label()) {
+                            create_kind = Some(kind);
+                        }
                     }
-                    ui.close();
+                });
+        },
+    );
+    if let Some(kind) = create_kind {
+        let name = new_name(ed, kind);
+        if ed
+            .tokens
+            .create(kind, &name, kind.default_value(), "")
+            .is_ok()
+        {
+            ed.meta_dirty = true;
+            ed.status = format!("Added token {name}");
+            ui.data_mut(|d| d.insert_temp(id, true));
+        }
+    }
+    animated_body(ui, id, open || create_kind.is_some(), |ui| {
+        if ed.tokens.is_empty() {
+            ui.label(
+                RichText::new("Named colors, sizes and type styles. Layers that use a token update when it changes.")
+                    .size(theme::SECONDARY)
+                    .color(theme::pal(ui).secondary),
+            );
+            return;
+        }
+
+        let tokens: Vec<Token> = ed.tokens.iter().cloned().collect();
+        let mut edit = None;
+        let mut first_group = true;
+        for kind in TokenType::ALL {
+            let group: Vec<&Token> = tokens.iter().filter(|t| t.kind == kind).collect();
+            if group.is_empty() {
+                continue;
+            }
+            if !first_group {
+                ui.add_space(4.0);
+            }
+            first_group = false;
+            ui.label(
+                RichText::new(kind.label())
+                    .size(theme::SECONDARY)
+                    .color(theme::pal(ui).secondary),
+            );
+            for (i, t) in group.into_iter().enumerate() {
+                let salt = format!("{}-{i}", kind.as_str());
+                if let Some(e) = token_row(ui, ed, t, &salt) {
+                    edit = Some(e);
                 }
             }
-        });
+        }
+        if let Some(e) = edit {
+            apply(ed, e);
+        }
     });
-    if ed.tokens.is_empty() {
-        ui.label(
-            RichText::new("Named colors, sizes and type styles. Layers that use a token update when it changes.")
-                .size(theme::SECONDARY)
-                .color(theme::pal(ui).secondary),
-        );
-        return;
-    }
-
-    let tokens: Vec<Token> = ed.tokens.iter().cloned().collect();
-    let mut edit = None;
-    let mut first_group = true;
-    for kind in TokenType::ALL {
-        let group: Vec<&Token> = tokens.iter().filter(|t| t.kind == kind).collect();
-        if group.is_empty() {
-            continue;
-        }
-        if !first_group {
-            ui.add_space(4.0);
-        }
-        first_group = false;
-        ui.label(
-            RichText::new(kind.label())
-                .size(theme::SECONDARY)
-                .color(theme::pal(ui).secondary),
-        );
-        for (i, t) in group.into_iter().enumerate() {
-            let salt = format!("{}-{i}", kind.as_str());
-            if let Some(e) = token_row(ui, ed, t, &salt) {
-                edit = Some(e);
-            }
-        }
-    }
-    if let Some(e) = edit {
-        apply(ed, e);
-    }
 }
 
 fn token_row(ui: &mut Ui, ed: &mut Editor, t: &Token, salt: &str) -> Option<Edit> {

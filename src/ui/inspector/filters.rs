@@ -3,8 +3,8 @@
 //! Backdrop, a value field with its unit, a visibility toggle and remove.
 
 use super::{
-    add_remove, apply, dropdown_button, grid_row, num_input, row_main_w, section_header_add,
-    split_cols, visibility,
+    accordion_header, add_remove, animated_body, apply, dropdown_button, grid_row, num_input,
+    row_main_w, split_cols, visibility,
 };
 use crate::editor::Editor;
 use crate::model::{Filter, FilterKind, Node, NodeId};
@@ -88,14 +88,6 @@ pub fn add_default(n: &mut Node) {
 }
 
 pub fn section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
-    let empty = first.style.filters.is_empty() && first.style.backdrop_filters.is_empty();
-    let mut add = false;
-    let title = section_header_add(ui, "Filters", empty, |ui| {
-        add = add_remove(ui, true, "Add filter");
-    });
-    if add || title {
-        apply(ed, "filters", ids, add_default);
-    }
     let rows: Vec<(Slot, Filter)> = first
         .style
         .filters
@@ -113,9 +105,38 @@ pub fn section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
                 .map(|(i, f)| ((true, i), f)),
         )
         .collect();
-    for (slot, f) in rows {
-        ui.push_id(("filter", slot), |ui| row(ui, ed, ids, slot, f));
+    let empty = rows.is_empty();
+    let summary = match rows.len() {
+        0 => None,
+        1 => Some("1 filter".to_string()),
+        n => Some(format!("{n} filters")),
+    };
+    let id = ui.id().with(("inspector-fold", "selected-filters"));
+    let mut add = false;
+    let (title, open) = accordion_header(
+        ui,
+        id,
+        "Filters",
+        empty,
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            add = add_remove(ui, true, "Add filter");
+        },
+    );
+    if add || title {
+        ui.data_mut(|d| d.insert_temp(id, true));
+        apply(ed, "filters", ids, add_default);
     }
+    if empty {
+        return;
+    }
+    animated_body(ui, id, open || add, |ui| {
+        for (slot, f) in rows {
+            ui.push_id(("filter", slot), |ui| row(ui, ed, ids, slot, f));
+        }
+    });
 }
 
 fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], slot: Slot, f: Filter) {
@@ -138,26 +159,25 @@ fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], slot: Slot, f: Filter) {
         );
         let popup_id = ui.id().with("filter-kind-popup");
         let resp = dropdown_button(ui, popup_id, &label, false, w);
-        egui::Popup::menu(&resp)
+        crate::ui::dropdown::Dropdown::new(&resp)
             .id(popup_id)
-            .width(w.max(140.0))
-            .show(|ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(ui.spacing().combo_height)
-                    .show(ui, |ui| {
-                        for (backdrop, title) in [(false, "Layer"), (true, "Backdrop")] {
-                            ui.label(egui::RichText::new(title).weak().small());
-                            for k in FilterKind::ALL {
-                                let on = backdrop == slot.0 && k == f.kind;
-                                if ui.selectable_label(on, name(k)).clicked() {
-                                    if !on {
-                                        chosen = Some((backdrop, k));
-                                    }
-                                    ui.close();
-                                }
-                            }
+            .min_width(w)
+            .show(ui, |m| {
+                for (idx, (backdrop, title)) in [(false, "Layer"), (true, "Backdrop")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if idx > 0 {
+                        m.separator();
+                    }
+                    m.section(title);
+                    for k in FilterKind::ALL {
+                        let on = backdrop == slot.0 && k == f.kind;
+                        if m.option(on, name(k)) && !on {
+                            chosen = Some((backdrop, k));
                         }
-                    });
+                    }
+                }
             });
         if visibility(ui, f.visible) {
             apply(ed, "filters", ids, |n| {
