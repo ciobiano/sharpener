@@ -17,7 +17,7 @@ pub const OVERRIDE_KEYS: [&str; 11] = [
 /// Map an inspector field name to the override key it changes.
 pub fn override_key(field: &str) -> &'static str {
     match field {
-        "x" | "y" | "position" => "position",
+        "x" | "y" | "position" | "rotation" => "position",
         "width" | "height" | "size" => "size",
         "fill" | "fills" | "color" => "fills",
         "stroke" | "stroke width" | "stroke align" | "dash" | "cap" | "join" => "stroke",
@@ -100,6 +100,7 @@ fn copy_props(main: &Node, inst: &mut Node, overrides: &[String], is_root: bool)
     if !is_root && !ov("position") {
         inst.rect.x = main.rect.x;
         inst.rect.y = main.rect.y;
+        inst.rotation = main.rotation;
     }
     if !ov("size") {
         inst.rect.w = main.rect.w;

@@ -42,11 +42,9 @@ pub fn tracks(g: &Guide, extent: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Rotation of a frame in radians. Sharpener has no layer rotation yet, so every frame is upright;
-/// this is the one place to read it from once nodes can rotate. Guides, drawing and snapping
-/// all go through it.
-pub fn frame_angle(_frame: &crate::model::Node) -> f64 {
-    0.0
+/// Rotation of a frame in radians. Guides, drawing and snapping all go through this helper.
+pub fn frame_angle(frame: &crate::model::Node) -> f64 {
+    frame.rotation.to_radians()
 }
 
 fn rotate_about(p: V2, c: V2, angle: f64) -> V2 {
@@ -140,22 +138,24 @@ pub(super) fn draw(mb: &mut MeshBuilder, v: &View) {
         if !v.doc.is_effectively_visible(id) {
             continue;
         }
-        let Some(wr) = v.doc.world_rect(id) else {
+        let Some(xf) = v.doc.node_transform(id) else {
             continue;
         };
-        let angle = frame_angle(n);
-        if angle != 0.0 {
+        let angle = xf.angle();
+        if angle.abs() > 1e-9 {
             mb.set_clip(Some(canvas));
+            let lr = n.local_rect();
             for g in n.style.guides.iter().filter(|g| g.visible) {
                 let w = 1.0 / v.camera.zoom;
-                for q in guide_quads(g, &wr, angle, w) {
-                    let pts = q.map(|p| v.camera.world_to_screen(p) + v.offset);
+                for q in guide_quads(g, &lr, 0.0, w) {
+                    let pts = q.map(|p| v.camera.world_to_screen(xf.apply(p)) + v.offset);
                     let path = MeshBuilder::polygon_path(&pts, true);
                     mb.fill_path(&path, rgba(g.color), lyon::path::FillRule::NonZero);
                 }
             }
             continue;
         }
+        let wr = Rect::new(xf.tx, xf.ty, n.rect.w, n.rect.h);
         let Some(clip) = v.rect_to_screen(&wr).intersection(&canvas) else {
             continue;
         };

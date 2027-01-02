@@ -142,8 +142,8 @@ pub fn apply_matrix(m: &[f32; 20], c: [f32; 4]) -> [f32; 4] {
     out
 }
 
-/// A layer that renders through offscreen passes: its filters, and the backdrop filters that
-/// run first on what is already drawn under its shape.
+/// A layer that renders through offscreen passes: its filters, clip mask, and the backdrop
+/// filters that run first on what is already drawn under its shape.
 #[derive(Debug)]
 pub struct Scope {
     /// Visible `filter` functions.
@@ -152,6 +152,11 @@ pub struct Scope {
     pub backdrop: Vec<Filter>,
     /// The layer's shape (world space), where the filtered backdrop is drawn.
     pub mask: Mesh,
+    /// World-space shape mask used to clip the offscreen composite (for rotated clipping frames).
+    pub clip_mask: Option<Mesh>,
+    /// Seed the offscreen target from the parent surface and write back with REPLACE through
+    /// `clip_mask`, so children inside a clipped scope still blend against what is under them.
+    pub copy_backdrop: bool,
     pub blend: BlendMode,
     /// World clip of the enclosing frames.
     pub clip: Option<Rect>,
@@ -163,6 +168,12 @@ pub struct Scope {
     pub bounds: Option<Rect>,
     /// World bounds of `mask`, for the backdrop passes.
     pub mask_bounds: Option<Rect>,
+}
+
+impl Scope {
+    pub fn is_offscreen(&self) -> bool {
+        !self.filters.is_empty() || self.clip_mask.is_some()
+    }
 }
 
 /// World bounds of a mesh's vertices.

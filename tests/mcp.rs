@@ -367,7 +367,7 @@ fn editing_tools_update_move_duplicate_and_delete() {
     let up = call(
         &mut h,
         "update_styles",
-        json!({"updates": [{"nodeIds": [a.clone()], "styles": {"backgroundColor": "linear-gradient(90deg, red, blue)", "boxShadow": "0 1px 2px black", "filter": "blur(2px)", "transform": "rotate(5deg)", "sketch": true, "roughness": 2}}]}),
+        json!({"updates": [{"nodeIds": [a.clone()], "styles": {"backgroundColor": "linear-gradient(90deg, red, blue)", "boxShadow": "0 1px 2px black", "filter": "blur(2px)", "transform": "skewX(10deg)", "sketch": true, "roughness": 2}}]}),
     );
     assert_eq!(up["updated"], 1);
     assert_eq!(
@@ -1098,7 +1098,7 @@ fn unmapped_css_is_kept_reported_and_read_back() {
     let up = call(
         &mut h,
         "update_styles",
-        json!({"updates": [{"nodeIds": [d.clone()], "styles": {"transform": "rotate(5deg)", "backgroundColor": "blue"}}]}),
+        json!({"updates": [{"nodeIds": [d.clone()], "styles": {"transform": "skewX(10deg)", "backgroundColor": "blue"}}]}),
     );
     assert_eq!(
         up["ignoredStyles"][d.as_str().unwrap()],
@@ -1109,7 +1109,7 @@ fn unmapped_css_is_kept_reported_and_read_back() {
         kept,
         vec![
             ("userSelect".to_string(), "text".to_string()),
-            ("transform".to_string(), "rotate(5deg)".to_string())
+            ("transform".to_string(), "skewX(10deg)".to_string())
         ]
     );
     let cs = call(
@@ -1118,9 +1118,9 @@ fn unmapped_css_is_kept_reported_and_read_back() {
         json!({"nodeIds": [d.clone()]}),
     );
     let text = cs.to_string();
-    assert!(text.contains("rotate(5deg)"), "{text}");
+    assert!(text.contains("skewX(10deg)"), "{text}");
     let jsx = call(&mut h, "get_jsx", json!({"nodeId": d.clone()}));
-    assert!(jsx.to_string().contains("rotate(5deg)"), "{jsx}");
+    assert!(jsx.to_string().contains("skewX(10deg)"), "{jsx}");
 
     // Setting it again replaces; `none` removes it and counts as handled.
     call(

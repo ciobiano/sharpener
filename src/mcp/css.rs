@@ -1218,6 +1218,25 @@ pub fn apply(n: &mut Node, styles: &[(String, String)], ctx: &Context) -> Applie
                 }
                 None => false,
             },
+            "transform" => {
+                if lower.is_empty() || lower == "none" {
+                    n.rotation = 0.0;
+                    n.style.other_css.retain(|(p, _)| p != "transform");
+                    true
+                } else if let Some(inner) = lower
+                    .strip_prefix("rotate(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    && !inner.contains(')')
+                    && let Some(deg) = angle(inner)
+                {
+                    n.rotation = crate::geom::normalize_degrees(deg);
+                    n.style.other_css.retain(|(p, _)| p != "transform");
+                    true
+                } else {
+                    capture_other(n, k, v, &mut a);
+                    false
+                }
+            }
             "mixBlendMode" => match BlendMode::ALL.iter().find(|b| b.css() == lower) {
                 Some(b) => {
                     n.style.blend = *b;
@@ -2106,6 +2125,15 @@ pub fn computed(n: &Node, parent_layout: Option<&AutoLayout>, is_root: bool) -> 
     if n.style.blend != BlendMode::Normal {
         put("mixBlendMode", n.style.blend.css().into());
     }
+    if n.rotation.abs() > 1e-9 && !n.style.other_css.iter().any(|(k, _)| k == "transform") {
+        let r = (n.rotation * 100.0).round() / 100.0;
+        let deg = if r == r.trunc() {
+            format!("{}", r as i64)
+        } else {
+            format!("{r}")
+        };
+        put("transform", format!("rotate({deg}deg)"));
+    }
     if let Some(r) = n.style.rough {
         put("sketch", "true".into());
         put("roughness", format!("{}", r.roughness));
@@ -2440,19 +2468,59 @@ mod tests {
     }
 
     #[test]
+    fn transform_rotate_applies_and_round_trips() {
+        let mut n = rect();
+        let a = apply(
+            &mut n,
+            &parse_inline("transform: rotate(45deg)"),
+            &Context::default(),
+        );
+        assert!(a.ignored.is_empty(), "{:?}", a.ignored);
+        assert_eq!(n.rotation, 45.0);
+        assert!(n.style.other_css.is_empty());
+        assert_eq!(computed(&n, None, true)["transform"], "rotate(45deg)");
+
+        let a = apply(
+            &mut n,
+            &parse_inline("transform: rotate(-0.25turn)"),
+            &Context::default(),
+        );
+        assert!(a.ignored.is_empty());
+        assert_eq!(n.rotation, -90.0);
+        assert_eq!(computed(&n, None, true)["transform"], "rotate(-90deg)");
+
+        let a = apply(
+            &mut n,
+            &parse_inline("transform: none"),
+            &Context::default(),
+        );
+        assert!(a.ignored.is_empty());
+        assert_eq!(n.rotation, 0.0);
+        assert!(!computed(&n, None, true).contains_key("transform"));
+
+        let a = apply(
+            &mut n,
+            &parse_inline("transform: skewX(10deg)"),
+            &Context::default(),
+        );
+        assert_eq!(a.ignored, vec!["transform"]);
+        assert_eq!(computed(&n, None, true)["transform"], "skewX(10deg)");
+    }
+
+    #[test]
     fn unmapped_declarations_are_kept_and_still_reported() {
         let mut n = rect();
         let a = apply(
             &mut n,
             &parse_inline(
-                "transform: rotate(5deg); cursor-x: 1; -webkit-text-fill-color: red; min-width: 10px; width: 40px",
+                "transform: skewX(10deg); cursor-x: 1; -webkit-text-fill-color: red; min-width: 10px; width: 40px",
             ),
             &Context::default(),
         );
         assert_eq!(
             other(&n),
             vec![
-                ("transform", "rotate(5deg)"),
+                ("transform", "skewX(10deg)"),
                 ("cursorX", "1"),
                 ("webkitTextFillColor", "red"),
                 ("minWidth", "10px"),
@@ -2464,7 +2532,7 @@ mod tests {
         );
         assert_eq!(n.rect.w, 40.0, "mapped declarations still apply");
         let back = computed(&n, None, true);
-        assert_eq!(back["transform"], "rotate(5deg)");
+        assert_eq!(back["transform"], "skewX(10deg)");
         assert_eq!(back["webkitTextFillColor"], "red");
     }
 
@@ -2473,7 +2541,7 @@ mod tests {
         let mut n = rect();
         apply(
             &mut n,
-            &parse_inline("transform: rotate(5deg); filter-x: a"),
+            &parse_inline("transform: skewX(10deg); filter-x: a"),
             &Context::default(),
         );
         let a = apply(
@@ -2500,13 +2568,9 @@ mod tests {
         );
         assert!(n.style.other_css.is_empty());
         assert!(a.ignored.is_empty());
-        // Removing what was never stored stays unsupported.
-        let a = apply(
-            &mut n,
-            &parse_inline("transform: none"),
-            &Context::default(),
-        );
-        assert_eq!(a.ignored, vec!["transform"]);
+        // Removing an unsupported property that was never stored stays unsupported.
+        let a = apply(&mut n, &parse_inline("filter-x: none"), &Context::default());
+        assert_eq!(a.ignored, vec!["filterX"]);
     }
 
     #[test]
@@ -2541,7 +2605,7 @@ mod tests {
         let attrs = svg_attrs(&[
             o("pointerEvents", "none"),
             o("strokeLinecap", "round"),
-            o("transform", "rotate(5deg)"),
+            o("transform", "skewX(10deg)"),
             o("cursor", "url(http://x/y.cur)"),
             o("markerEnd", "a\"b"),
         ]);

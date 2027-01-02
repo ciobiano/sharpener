@@ -101,11 +101,10 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 * **Pen pressure.** winit 0.30 does not expose tablet pressure for pen events that arrive as
   mouse input, which is common with macOS and Wacom tablets. Pressure comes from touch/pen
   `force` when the platform reports it. Otherwise it is simulated from stroke velocity.
-* **Text** uses Inter by default, or any font installed on the system that a CSS
-  `font-family` names (through MCP; there is no font picker yet). There is no shaping, so
-  there are no ligatures, complex scripts or RTL. IME preedit is not displayed
-  (committed text works).
-* **No rotation.** Nodes are axis-aligned boxes; rotated imports are baked into paths.
+* **Text** uses Inter by default, or any font installed on the system, chosen with the
+  searchable font family and weight pickers in the Style panel or through CSS `font-family`
+  over MCP. There is no shaping, so there are no ligatures, complex scripts or RTL. IME preedit
+  is not displayed (committed text works).
 * **Undo granularity.** Selection is not part of history. Page renames undo and redo, while page
   deletion, design token edits and comments sit outside undo history.
 * **Performance.** Nodes are tessellated once per zoom octave and cached; unchanged frames
@@ -114,13 +113,15 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
   octave takes ~140 ms on a CPU. Not tuned for 100k+.
 * **PDF**: text is outlined (not selectable); gradient stop transparency uses the first
   stop's alpha; tiled image fills are drawn as repeated images.
-* **Import**: Excalidraw rotation is baked into paths (text rotation is dropped), bound text
-  inside shapes stays a separate text layer (except sticky notes), and fonts map to Inter.
+* **Import**: Excalidraw shapes, text, images, sticky notes and frames keep their editable
+  rotation (lines and arrows rotate their endpoints so connector bindings stay exact), bound
+  text inside shapes stays a separate text layer (except sticky notes), and fonts map to Inter.
   SVG patterns, filters, masks and clip paths are not imported.
 * **MCP**: agents can act on background project tabs by `fileId` (call `open_file` to switch the
   visible window). No AI image generation (Paper has it). Moving or duplicating layers between
   pages isn't supported. Remote `http(s)` images aren't fetched; pass a local path or a `data:`
-  URI. CSS margin, grid, shadows and transforms are reported back as ignored styles.
+  URI. `transform: rotate(...)` maps to layer rotation; other transforms, CSS margin, grid and
+  shadows are reported back as ignored styles.
 * **Design tokens**: the inspector's token picker covers fill color, corner radius, gap,
   padding, font size, text color and font weight; agents can link any property through
   `var()`. The picker offers a fill token only on a layer with one fill, and links padding on

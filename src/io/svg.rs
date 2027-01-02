@@ -2,7 +2,7 @@
 //! identically without fonts; images are embedded as data URLs.
 
 use crate::assets;
-use crate::geom::Rect;
+use crate::geom::{Rect, Transform};
 use crate::model::{BlendMode, Color, Document, LineStyle, Node, NodeId, NodeKind, Outline, Stop};
 use crate::render::draw::{self, DrawOp, PaintSpec};
 use crate::text;
@@ -52,7 +52,7 @@ pub fn export_bounds(doc: &Document, roots: &[NodeId]) -> Option<Rect> {
             continue;
         }
         for id in doc.subtree(*r) {
-            let (Some(nd), Some(wr)) = (doc.get(id), doc.world_rect(id)) else {
+            let Some(nd) = doc.get(id) else {
                 continue;
             };
             if nd.is_group() || !doc.is_effectively_visible(id) {
@@ -73,11 +73,12 @@ pub fn export_bounds(doc: &Document, roots: &[NodeId]) -> Option<Rect> {
                 .filter_map(|a| doc.get(a))
                 .map(|a| crate::render::filters::reach(&a.style.filters))
                 .sum();
-            rects.push(
-                draw::draw_bounds(nd, wr)
-                    .union(&style_bounds(nd, wr))
-                    .inflate(reach),
-            );
+            let Some(xf) = doc.node_transform(id) else {
+                continue;
+            };
+            let lr = nd.local_rect();
+            let b = draw::draw_bounds(nd, lr).union(&style_bounds(nd, lr));
+            rects.push(xf.map_rect_bounds(b).inflate(reach));
         }
     }
     Rect::union_all(&rects).map(|r| {
@@ -762,9 +763,20 @@ impl Writer<'_> {
             NodeKind::Text { text, .. } => format!(" aria-label=\"{}\"", esc(text)),
             _ => String::new(),
         };
+        let rot = if nd.rotation.abs() > 1e-9 {
+            let c = wr.center();
+            format!(
+                " transform=\"rotate({} {} {})\"",
+                n(nd.rotation),
+                n(c.x),
+                n(c.y)
+            )
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             self.out,
-            "{ind}<g id=\"n{}\" data-name=\"{label}\"{aria}{blend}{filter}{}>",
+            "{ind}<g id=\"n{}\" data-name=\"{label}\"{aria}{rot}{blend}{filter}{}>",
             id.0,
             crate::mcp::css::svg_attrs(&nd.style.other_css)
         );
@@ -864,7 +876,25 @@ pub fn export_in(
     }
     for id in roots {
         let op = draw::inherited_opacity(doc, *id);
-        w.node(*id, op, 0);
+        let parent = doc.get(*id).and_then(|nd| nd.parent);
+        let pxf = doc.parent_transform(parent);
+        if pxf.is_unrotated() {
+            w.node(*id, op, 0);
+        } else {
+            let m = pxf.concat(Transform::translate(-doc.parent_origin(parent)));
+            let _ = writeln!(
+                w.out,
+                "  <g transform=\"matrix({} {} {} {} {} {})\">",
+                n(m.a),
+                n(m.b),
+                n(m.c),
+                n(m.d),
+                n(m.tx),
+                n(m.ty)
+            );
+            w.node(*id, op, 1);
+            let _ = writeln!(w.out, "  </g>");
+        }
     }
     let mut s = String::new();
     let _ = writeln!(

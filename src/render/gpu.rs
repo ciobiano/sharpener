@@ -229,7 +229,7 @@ struct Ctx<'a> {
 
 /// Cached world-space geometry: reused while the item list is unchanged (panning, idle).
 struct WorldBuffers {
-    signature: Vec<(usize, Option<[u64; 4]>, usize)>,
+    signature: Vec<(usize, Option<[u64; 4]>, usize, u8)>,
     vb: Option<wgpu::Buffer>,
     ib: Option<wgpu::Buffer>,
     /// (index range, world clip, blend key, image) per draw.
@@ -558,14 +558,20 @@ impl CanvasRenderer {
 
     /// Rebuild the world vertex/index buffers when the item list changed.
     fn sync_world(&mut self, device: &wgpu::Device, items: &[Item]) {
-        let sig: Vec<(usize, Option<[u64; 4]>, usize)> = items
+        let sig: Vec<(usize, Option<[u64; 4]>, usize, u8)> = items
             .iter()
             .map(|it| {
+                let tag = match it.scope {
+                    ItemScope::None => 0,
+                    ItemScope::Begin(_) => 1,
+                    ItemScope::End => 2,
+                };
                 (
                     Arc::as_ptr(&it.pieces) as usize,
                     it.clip
                         .map(|c| [c.x.to_bits(), c.y.to_bits(), c.w.to_bits(), c.h.to_bits()]),
                     blend_key(it.blend),
+                    tag,
                 )
             })
             .collect();
@@ -962,6 +968,7 @@ impl CanvasRenderer {
             0..cx.frame.items.len(),
             clear,
             Some(target),
+            None,
         );
     }
 
@@ -1136,7 +1143,7 @@ impl CanvasRenderer {
         ops.clear();
     }
 
-    /// Record `items` of one level: plain draws, and for each filtered layer the offscreen
+    /// Record `items` of one level: plain draws, and for each scoped layer the offscreen
     /// passes that produce it. `resolve` is the final target for the canvas level.
     #[allow(clippy::too_many_arguments)]
     fn level<'a>(
@@ -1148,6 +1155,7 @@ impl CanvasRenderer {
         range: std::ops::Range<usize>,
         clear: [f64; 4],
         resolve: Option<&wgpu::TextureView>,
+        seed: Option<(&wgpu::TextureView, Rect, Option<Rect>)>,
     ) {
         let surfaces = self.surfaces.as_ref().expect("surfaces");
         let px = cx.frame.camera.zoom * cx.scale as f64;
@@ -1156,6 +1164,12 @@ impl CanvasRenderer {
         let mut ops: Vec<Op<'a>> = Vec::new();
         if resolve.is_some() {
             ops.extend(cx.under.iter().map(Op::One));
+        }
+        if let Some((src, area, clip)) = seed
+            && let Some(d) =
+                self.texture_draw(device, cx, src, None, false, REPLACE, clip, 1.0, area)
+        {
+            ops.push(Op::Own(d));
         }
         let mut cleared = false;
         let mut run = range.start;
@@ -1209,7 +1223,7 @@ impl CanvasRenderer {
                     self.flush(enc, cx, depth, &mut ops, &mut cleared, clear, None);
                 }
             }
-            if scope.filters.is_empty() {
+            if !scope.is_offscreen() {
                 // Backdrop only: the layer draws in place.
                 run = i + 1;
                 i += 1;
@@ -1222,25 +1236,52 @@ impl CanvasRenderer {
                 .map(|b| Self::screen_rect(cx, &b))
                 .and_then(|r| Some((r, filters::pass_rect(r, vp, scale, size)?)));
             if let Some((area, rect)) = area {
-                self.level(device, enc, cx, depth + 1, i + 1..end, [0.0; 4], None);
-                let filtered = self.fx.run(
+                if scope.copy_backdrop {
+                    self.flush(enc, cx, depth, &mut ops, &mut cleared, clear, None);
+                }
+                let child_seed =
+                    scope
+                        .copy_backdrop
+                        .then_some((&surfaces.levels[depth].view, area, scope.clip));
+                self.level(
                     device,
                     enc,
-                    &surfaces.levels[depth + 1].view,
-                    size,
-                    scratch,
-                    &scope.filters,
-                    px,
-                    rect,
-                    false,
+                    cx,
+                    depth + 1,
+                    i + 1..end,
+                    [0.0; 4],
+                    None,
+                    child_seed,
                 );
+                let filtered = if scope.filters.is_empty() {
+                    surfaces.levels[depth + 1].view.clone()
+                } else {
+                    self.fx.run(
+                        device,
+                        enc,
+                        &surfaces.levels[depth + 1].view,
+                        size,
+                        scratch,
+                        &scope.filters,
+                        px,
+                        rect,
+                        false,
+                    )
+                };
+                let mask = scope.clip_mask.as_ref();
+                let world = mask.is_some();
+                let blend = if scope.copy_backdrop {
+                    REPLACE
+                } else {
+                    blend_key(scope.blend)
+                };
                 if let Some(d) = self.texture_draw(
                     device,
                     cx,
                     &filtered,
-                    None,
-                    false,
-                    blend_key(scope.blend),
+                    mask,
+                    world,
+                    blend,
                     scope.clip,
                     scope.opacity,
                     area,

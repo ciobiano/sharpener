@@ -2042,6 +2042,45 @@ fn position(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
             }
         });
     }
+    grid_row(ui, |ui| {
+        let [w1, w2] = split_cols::<2>(ui.available_width());
+        if let Some(v) = num_input_with(
+            ui,
+            ed,
+            "R",
+            "°",
+            NumMode {
+                mixed: mixed(ed, ids, |n| n.rotation),
+                ..NumMode::default()
+            },
+            first.rotation,
+            1.0,
+            -3600.0..=3600.0,
+            w1,
+        ) {
+            let deg = crate::geom::normalize_degrees(v);
+            apply(ed, "rotation", ids, |n| n.rotation = deg);
+        }
+        let [b1, b2] = split_cols::<2>(w2);
+        if action_button(ui, "-90°", b1)
+            .on_hover_text("Rotate 90° counter-clockwise")
+            .clicked()
+        {
+            apply(ed, "rotation", ids, |n| {
+                n.rotation = crate::geom::normalize_degrees(n.rotation - 90.0);
+            });
+            ed.history.seal();
+        }
+        if action_button(ui, "+90°", b2)
+            .on_hover_text("Rotate 90° clockwise")
+            .clicked()
+        {
+            apply(ed, "rotation", ids, |n| {
+                n.rotation = crate::geom::normalize_degrees(n.rotation + 90.0);
+            });
+            ed.history.seal();
+        }
+    });
     let parent = first.parent.and_then(|p| ed.doc.get(p)).cloned();
     let in_auto = parent.as_ref().is_some_and(|p| p.layout.is_some());
     let constrained =
