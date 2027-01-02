@@ -3,8 +3,9 @@
 //!
 //! Field meanings, defaults and conversions follow Excalidraw's `restore.ts` and element
 //! types (Copyright (c) 2020 Excalidraw, MIT; see THIRD_PARTY.md and
-//! `analysis/EXCALIDRAW_NOTES.md` §1, §6, §8). Rotated shapes are baked into vector paths
-//! (Sharpener has no rotation); groups become group layers; frames clip their children.
+//! `analysis/EXCALIDRAW_NOTES.md` §1, §6, §8). Shapes, text, images, sticky notes and frames
+//! keep their editable rotation; lines and arrows rotate their endpoints so connector bindings
+//! stay exact; groups become group layers; frames clip their children.
 
 use crate::geom::{Rect, V2, v2};
 use crate::history::{Recording, Tx};
@@ -164,7 +165,6 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
             ..Rough::default()
         });
         let r = Rect::new(x, y, w, h);
-        let center = r.center();
         let style_shape = |n: &mut Node| {
             n.style.set_fill(bg);
             n.style.stroke = stroke;
@@ -195,25 +195,7 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
                 if ty != "ellipse" {
                     n.style.corner_radius = corner_radius(el, w, h);
                 }
-                if angle.abs() > 1e-9 {
-                    // Bake the rotation into a vector path.
-                    let path = crate::render::draw::shape_path(&n, r)
-                        .unwrap_or_default()
-                        .map(|p| rotate(p, center, angle));
-                    let b = path.flatten(0.5).iter().flat_map(|p| p.pts.clone()).fold(
-                        None::<Rect>,
-                        |acc, p| {
-                            let pr = Rect::new(p.x, p.y, 0.0, 0.0);
-                            Some(acc.map_or(pr, |a| a.union(&pr)))
-                        },
-                    );
-                    let b = b.unwrap_or(r);
-                    n.kind = NodeKind::Path {
-                        subpaths: crate::vector::to_subpaths(&path, b.min()),
-                        fill_rule: FillRule::NonZero,
-                    };
-                    n.rect = b;
-                }
+                n.rotation = crate::geom::normalize_degrees(angle.to_degrees());
                 n
             }
             "stickynote" => {
@@ -235,6 +217,7 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
                 );
                 n.style.set_fill(bg.or(Some(Color::rgb(0xff, 0xdf, 0x6b))));
                 n.style.opacity = opacity;
+                n.rotation = crate::geom::normalize_degrees(angle.to_degrees());
                 n
             }
             "text" => {
@@ -258,6 +241,7 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
                 n.style.set_fill(stroke.or(Some(Color::INK)));
                 n.style.opacity = opacity;
                 n.text_style.line_height = Some(f(el, "lineHeight", 1.25));
+                n.rotation = crate::geom::normalize_degrees(angle.to_degrees());
                 n
             }
             "line" | "arrow" => {
@@ -441,6 +425,7 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
                     }],
                     None => vec![Paint::solid(Color::rgb(0xe0, 0xe0, 0xe6))],
                 };
+                n.rotation = crate::geom::normalize_degrees(angle.to_degrees());
                 n
             }
             "frame" | "magicframe" => {
@@ -448,6 +433,7 @@ fn convert(elements: &[Value], files: Option<&Value>) -> Imported {
                 n.name = s(el, "name").unwrap_or("Frame").to_string();
                 n.style.fills.clear();
                 n.style.stroke = Some(Color::rgb(0xbb, 0xbb, 0xc4));
+                n.rotation = crate::geom::normalize_degrees(angle.to_degrees());
                 n
             }
             _ => continue,

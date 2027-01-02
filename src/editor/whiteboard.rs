@@ -309,20 +309,27 @@ impl Editor {
         if !connector::bindable(n) || n.is_frame() || matches!(n.kind, NodeKind::Text { .. }) {
             return vec![];
         }
-        let Some(r) = self.doc.world_rect(id) else {
+        let Some(xf) = self.doc.node_transform(id) else {
             return vec![];
         };
-        let sr = self.camera.world_rect_to_screen(&r);
-        if sr.w < 24.0 || sr.h < 24.0 {
+        let lr = n.local_rect();
+        let z = self.camera.zoom;
+        if lr.w * z < 24.0 || lr.h * z < 24.0 {
             return vec![];
         }
-        let c = sr.center();
+        let center = lr.center();
         QUICK_DIRS
             .iter()
             .enumerate()
             .map(|(i, d)| {
-                let off = v2(sr.w * 0.5 + 22.0, sr.h * 0.5 + 22.0);
-                (i, c + v2(d.x * off.x, d.y * off.y))
+                let local_edge = center + v2(d.x * lr.w * 0.5, d.y * lr.h * 0.5);
+                let world_edge = xf.apply(local_edge);
+                let world_dir = xf.apply_vec(*d).normalized();
+                (
+                    i,
+                    self.camera
+                        .world_to_screen(world_edge + world_dir * (22.0 / z)),
+                )
             })
             .collect()
     }

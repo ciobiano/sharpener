@@ -886,7 +886,16 @@ fn content_polys(doc: Option<&Document>, n: &Node, wr: Rect, tol: f64, out: &mut
     for c in &n.children {
         if let Some(ch) = doc.get(*c).filter(|c| c.visible) {
             let dest = if clip { &mut kids } else { &mut *out };
-            content_polys(Some(doc), ch, ch.rect.translate(wr.min()), tol, dest);
+            if ch.rotation.abs() < 1e-9 {
+                content_polys(Some(doc), ch, ch.rect.translate(wr.min()), tol, dest);
+            } else {
+                let mut local = Vec::new();
+                content_polys(Some(doc), ch, ch.local_rect(), tol, &mut local);
+                let cxf = crate::geom::Transform::translate(wr.min()).concat(ch.local_to_parent());
+                for poly in local {
+                    dest.push(poly.into_iter().map(|p| cxf.apply(p)).collect());
+                }
+            }
         }
     }
     if clip {

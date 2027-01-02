@@ -1,7 +1,7 @@
 //! The document arena: nodes keyed by id plus ordered child lists.
 
 use super::node::{Color, Node, NodeId};
-use crate::geom::{Rect, V2};
+use crate::geom::{Rect, Transform, V2, normalize_degrees};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -73,6 +73,46 @@ impl Document {
     pub fn world_rect(&self, id: NodeId) -> Option<Rect> {
         let n = self.nodes.get(&id)?;
         Some(n.rect.translate(self.parent_origin(n.parent)))
+    }
+
+    /// Transform from `parent`'s local space to world space, composing ancestor rotations.
+    pub fn parent_transform(&self, parent: Option<NodeId>) -> Transform {
+        let mut chain = Vec::new();
+        let mut cur = parent;
+        while let Some(id) = cur {
+            let Some(n) = self.nodes.get(&id) else { break };
+            chain.push(n);
+            cur = n.parent;
+        }
+        chain.into_iter().rev().fold(Transform::IDENTITY, |acc, n| {
+            acc.concat(n.local_to_parent())
+        })
+    }
+
+    /// Transform from `id`'s local space `(0, 0, w, h)` to world space.
+    pub fn node_transform(&self, id: NodeId) -> Option<Transform> {
+        let n = self.nodes.get(&id)?;
+        Some(self.parent_transform(n.parent).concat(n.local_to_parent()))
+    }
+
+    /// Effective rotation of `id` in world space, in degrees `(-180, 180]`.
+    pub fn world_rotation(&self, id: NodeId) -> f64 {
+        self.node_transform(id)
+            .map_or(0.0, |xf| normalize_degrees(xf.angle().to_degrees()))
+    }
+
+    /// Oriented corners of `id` in world space (top-left, top-right, bottom-right, bottom-left).
+    pub fn world_corners(&self, id: NodeId) -> Option<[V2; 4]> {
+        let n = self.nodes.get(&id)?;
+        let xf = self.node_transform(id)?;
+        Some(xf.map_rect_corners(n.local_rect()))
+    }
+
+    /// Axis-aligned bounding box enclosing `id`'s rotated corners in world space.
+    pub fn world_bounds(&self, id: NodeId) -> Option<Rect> {
+        let n = self.nodes.get(&id)?;
+        let xf = self.node_transform(id)?;
+        Some(xf.map_rect_bounds(n.local_rect()))
     }
 
     pub fn ancestors(&self, id: NodeId) -> Vec<NodeId> {
@@ -147,7 +187,7 @@ impl Document {
             .root
             .iter()
             .filter(|id| self.nodes.get(id).is_some_and(|n| n.visible))
-            .filter_map(|id| self.world_rect(*id))
+            .filter_map(|id| self.world_bounds(*id))
             .collect();
         Rect::union_all(&rects)
     }

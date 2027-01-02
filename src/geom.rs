@@ -38,6 +38,168 @@ impl V2 {
     pub fn round(self) -> V2 {
         v2(self.x.round(), self.y.round())
     }
+    /// Rotate clockwise by `radians` about `center` (in y-down screen coordinates).
+    pub fn rotate_about(self, center: V2, radians: f64) -> V2 {
+        let (s, c) = radians.sin_cos();
+        let d = self - center;
+        center + v2(d.x * c - d.y * s, d.x * s + d.y * c)
+    }
+}
+
+/// Normalize an angle in degrees into `(-180, 180]`, snapping tiny values to `0.0`.
+pub fn normalize_degrees(deg: f64) -> f64 {
+    if !deg.is_finite() {
+        return 0.0;
+    }
+    let mut d = deg.rem_euclid(360.0);
+    if d > 180.0 {
+        d -= 360.0;
+    }
+    if d.abs() < 1e-9 { 0.0 } else { d }
+}
+
+/// Rigid 2D affine transform: `x' = a*x + c*y + tx`, `y' = b*x + d*y + ty`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transform {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub tx: f64,
+    pub ty: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl Transform {
+    pub const IDENTITY: Transform = Transform {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: 0.0,
+        ty: 0.0,
+    };
+
+    pub const fn translate(t: V2) -> Transform {
+        Transform {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx: t.x,
+            ty: t.y,
+        }
+    }
+
+    pub fn rotate(radians: f64) -> Transform {
+        let (s, c) = radians.sin_cos();
+        Transform {
+            a: c,
+            b: s,
+            c: -s,
+            d: c,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    pub fn rotate_about(center: V2, radians: f64) -> Transform {
+        if radians.abs() < 1e-12 {
+            return Self::IDENTITY;
+        }
+        Self::translate(center)
+            .concat(Self::rotate(radians))
+            .concat(Self::translate(-center))
+    }
+
+    /// Compose `self * rhs`: applies `rhs` first, then `self`.
+    pub fn concat(self, rhs: Transform) -> Transform {
+        Transform {
+            a: self.a * rhs.a + self.c * rhs.b,
+            b: self.b * rhs.a + self.d * rhs.b,
+            c: self.a * rhs.c + self.c * rhs.d,
+            d: self.b * rhs.c + self.d * rhs.d,
+            tx: self.a * rhs.tx + self.c * rhs.ty + self.tx,
+            ty: self.b * rhs.tx + self.d * rhs.ty + self.ty,
+        }
+    }
+
+    pub fn apply(self, p: V2) -> V2 {
+        v2(
+            self.a * p.x + self.c * p.y + self.tx,
+            self.b * p.x + self.d * p.y + self.ty,
+        )
+    }
+
+    pub fn apply_vec(self, v: V2) -> V2 {
+        v2(self.a * v.x + self.c * v.y, self.b * v.x + self.d * v.y)
+    }
+
+    pub fn inverse(self) -> Option<Transform> {
+        let det = self.a * self.d - self.b * self.c;
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let inv = 1.0 / det;
+        let a = self.d * inv;
+        let b = -self.b * inv;
+        let c = -self.c * inv;
+        let d = self.a * inv;
+        Some(Transform {
+            a,
+            b,
+            c,
+            d,
+            tx: -(a * self.tx + c * self.ty),
+            ty: -(b * self.tx + d * self.ty),
+        })
+    }
+
+    pub fn angle(self) -> f64 {
+        self.b.atan2(self.a)
+    }
+
+    pub fn is_unrotated(self) -> bool {
+        (self.a - 1.0).abs() < 1e-9
+            && self.b.abs() < 1e-9
+            && self.c.abs() < 1e-9
+            && (self.d - 1.0).abs() < 1e-9
+    }
+
+    pub fn is_identity(self) -> bool {
+        self.is_unrotated() && self.tx.abs() < 1e-9 && self.ty.abs() < 1e-9
+    }
+
+    pub fn rect_corners(r: Rect) -> [V2; 4] {
+        [
+            v2(r.x, r.y),
+            v2(r.right(), r.y),
+            v2(r.right(), r.bottom()),
+            v2(r.x, r.bottom()),
+        ]
+    }
+
+    pub fn map_rect_corners(self, r: Rect) -> [V2; 4] {
+        Self::rect_corners(r).map(|p| self.apply(p))
+    }
+
+    pub fn map_rect_bounds(self, r: Rect) -> Rect {
+        let pts = self.map_rect_corners(r);
+        let (mut x0, mut y0) = (pts[0].x, pts[0].y);
+        let (mut x1, mut y1) = (pts[0].x, pts[0].y);
+        for p in &pts[1..] {
+            x0 = x0.min(p.x);
+            y0 = y0.min(p.y);
+            x1 = x1.max(p.x);
+            y1 = y1.max(p.y);
+        }
+        Rect::new(x0, y0, x1 - x0, y1 - y0)
+    }
 }
 
 impl Add for V2 {
@@ -247,6 +409,23 @@ mod tests {
         let p = v2(17.25, -401.0);
         let back = c.screen_to_world(c.world_to_screen(p));
         assert!(back.dist(p) < 1e-9);
+    }
+
+    #[test]
+    fn transform_compose_inverse_and_bounds() {
+        let r = Rect::new(10.0, 20.0, 100.0, 60.0);
+        let xf = Transform::rotate_about(r.center(), 90f64.to_radians())
+            .concat(Transform::translate(r.min()));
+        let inv = xf.inverse().unwrap();
+        let p = v2(15.0, 40.0);
+        assert!(inv.apply(xf.apply(p)).dist(p) < 1e-9);
+        assert!(xf.apply(v2(50.0, 30.0)).dist(r.center()) < 1e-9);
+        let b = xf.map_rect_bounds(Rect::new(0.0, 0.0, r.w, r.h));
+        assert!((b.w - 60.0).abs() < 1e-9 && (b.h - 100.0).abs() < 1e-9);
+        assert_eq!(normalize_degrees(360.0), 0.0);
+        assert_eq!(normalize_degrees(-0.0), 0.0);
+        assert_eq!(normalize_degrees(270.0), -90.0);
+        assert_eq!(normalize_degrees(-180.0), 180.0);
     }
 
     #[test]

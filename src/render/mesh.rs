@@ -1,6 +1,6 @@
 //! Triangle meshes built with lyon, in screen space (logical pixels).
 
-use crate::geom::{Rect, V2};
+use crate::geom::{Rect, Transform, V2};
 use bytemuck::{Pod, Zeroable};
 use lyon::math::point;
 use lyon::path::{Path, Winding};
@@ -69,6 +69,14 @@ impl Mesh {
         let base = self.vertices.len() as u32;
         self.vertices.extend_from_slice(&o.vertices);
         self.indices.extend(o.indices.iter().map(|i| i + base));
+    }
+
+    /// Transform vertex positions by `xf` in place (paint UVs stay attached to the geometry).
+    pub fn transform(&mut self, xf: Transform) {
+        for v in &mut self.vertices {
+            let p = xf.apply(crate::geom::v2(v.pos[0] as f64, v.pos[1] as f64));
+            v.pos = [p.x as f32, p.y as f32];
+        }
     }
 }
 

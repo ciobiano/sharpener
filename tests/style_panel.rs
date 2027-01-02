@@ -1103,3 +1103,45 @@ fn capture_ui_workflow_pack_panels() {
         img.save(dir.join(spec.name)).unwrap();
     }
 }
+
+#[test]
+fn rotation_controls_rotate_single_and_mixed_selection() {
+    let mut n1 = Node::new(NodeId(0), NodeKind::Rect, Rect::new(0.0, 0.0, 100.0, 60.0));
+    n1.rotation = 0.0;
+    let mut n2 = Node::new(
+        NodeId(0),
+        NodeKind::Rect,
+        Rect::new(140.0, 0.0, 100.0, 60.0),
+    );
+    n2.rotation = 30.0;
+    let (ed, ids) = doc_with(vec![n1, n2]);
+    let mut p = Panel::new(ed);
+    p.ed.select(vec![ids[0]]);
+    let out = p.settle();
+    assert!(!texts(&out, "R").is_empty(), "missing R label");
+    assert!(!texts(&out, "°").is_empty(), "missing degree suffix");
+    let plus90 = texts(&out, "+90°")[0];
+    p.click(plus90);
+    assert_eq!(p.ed.doc.get(ids[0]).unwrap().rotation, 90.0);
+    let minus90 = texts(&p.settle(), "-90°")[0];
+    p.click(minus90);
+    assert_eq!(p.ed.doc.get(ids[0]).unwrap().rotation, 0.0);
+
+    // Multi-selection with different angles displays Mixed and rotates both layers.
+    p.ed.select(ids.clone());
+    let out = p.settle();
+    assert!(!texts(&out, "Mixed").is_empty(), "expected Mixed rotation");
+    let plus90 = texts(&out, "+90°")[0];
+    p.click(plus90);
+    assert_eq!(p.ed.doc.get(ids[0]).unwrap().rotation, 90.0);
+    assert_eq!(p.ed.doc.get(ids[1]).unwrap().rotation, 120.0);
+
+    if let Some(g) = gpu() {
+        let dir =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".artifacts/layer-rotation");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (panel, out) = render_sized(plain_rect_editor(), 312.0, 780.0, 8.0, false);
+        let img = capture_sized(g, &panel, out, 312.0, 780.0);
+        img.save(dir.join("style-panel-rotation.png")).unwrap();
+    }
+}

@@ -203,6 +203,16 @@ enum Gesture {
         /// Every node in the resized subtrees as it was at drag start (constraints and
         /// group scaling are recomputed from this each move, so nothing drifts).
         snapshot: Vec<Node>,
+        /// Original world transform for a single rotated node resize.
+        rotated_xf0: Option<crate::geom::Transform>,
+    },
+    Rotate {
+        pivot: V2,
+        start_angle: f64,
+        current_deg: f64,
+        /// `(id, rect0, rot0, parent_xf, world_center0)` per top-level selected node.
+        origins: Vec<(NodeId, Rect, f64, crate::geom::Transform, V2)>,
+        snapshot: Vec<Node>,
     },
     Create {
         tool: Tool,
@@ -609,9 +619,30 @@ impl Editor {
         let rects: Vec<Rect> = self
             .top_selection()
             .iter()
-            .filter_map(|id| self.doc.world_rect(*id))
+            .filter_map(|id| self.doc.world_bounds(*id))
             .collect();
         Rect::union_all(&rects)
+    }
+
+    /// Screen-space oriented corners of the current selection (without viewport offset).
+    pub fn selection_corners_screen(&self) -> Option<[V2; 4]> {
+        let top = self.top_selection();
+        if top.len() == 1 {
+            let cs = self.doc.world_corners(top[0])?;
+            return Some(cs.map(|p| self.camera.world_to_screen(p)));
+        }
+        let b = self.selection_bounds()?;
+        Some(crate::geom::Transform::rect_corners(
+            self.camera.world_rect_to_screen(&b),
+        ))
+    }
+
+    /// Live rotation angle in degrees while dragging a rotation handle.
+    pub fn active_rotation_deg(&self) -> Option<f64> {
+        match self.gesture {
+            Gesture::Rotate { current_deg, .. } => Some(current_deg),
+            _ => None,
+        }
     }
 
     pub fn select(&mut self, ids: Vec<NodeId>) {
@@ -727,7 +758,7 @@ impl Editor {
             !excluded.contains(id)
                 && self.doc.get(*id).is_some_and(|n| n.is_frame())
                 && self.doc.is_effectively_visible(*id)
-                && self.doc.world_rect(*id).is_some_and(|r| r.contains(p))
+                && self.doc.world_bounds(*id).is_some_and(|r| r.contains(p))
                 && hit::inside_ancestor_clips(&self.doc, *id, p)
         })
     }
@@ -742,7 +773,9 @@ impl Editor {
                 if !n.is_frame() || !n.visible {
                     return None;
                 }
-                let sr = self.camera.world_rect_to_screen(&self.doc.world_rect(*id)?);
+                let sr = self
+                    .camera
+                    .world_rect_to_screen(&self.doc.world_bounds(*id)?);
                 Some((*id, hit::frame_label_rect(&sr)))
             })
             .collect()
@@ -1025,14 +1058,18 @@ impl Editor {
                 return;
             }
         }
-        // Resize handles of the current selection take priority.
+        // Resize and rotation handles of the current selection take priority.
         if self.text_edit.is_none()
             && let Some(b) = self.selection_bounds()
+            && let Some(corners) = self.selection_corners_screen()
         {
-            let bs = self.camera.world_rect_to_screen(&b);
-            if let Some(handle) = hit::handle_at(&bs, pos) {
+            if let Some(handle) = hit::handle_at_oriented(corners, pos) {
                 let origins = self.top_selection_world();
                 if !origins.is_empty() {
+                    let rotated_xf0 = (origins.len() == 1)
+                        .then(|| self.doc.node_transform(origins[0].0))
+                        .flatten()
+                        .filter(|xf| !xf.is_unrotated());
                     self.begin("Resize");
                     let snapshot = origins
                         .iter()
@@ -1043,6 +1080,48 @@ impl Editor {
                         handle,
                         start: world,
                         bounds0: b,
+                        origins,
+                        snapshot,
+                        rotated_xf0,
+                    };
+                    return;
+                }
+            }
+            if hit::rotate_handle_at_oriented(corners, pos).is_some() {
+                let origins: Vec<(NodeId, Rect, f64, crate::geom::Transform, V2)> = self
+                    .top_selection()
+                    .into_iter()
+                    .filter(|id| !self.doc.is_effectively_locked(*id))
+                    .filter_map(|id| {
+                        let n = self.doc.get(id)?;
+                        let pxf = self.doc.parent_transform(n.parent);
+                        let xf = pxf.concat(n.local_to_parent());
+                        let center = xf.apply(v2(n.rect.w * 0.5, n.rect.h * 0.5));
+                        Some((id, n.rect, n.rotation, pxf, center))
+                    })
+                    .collect();
+                if !origins.is_empty() {
+                    let pivot = if origins.len() == 1 {
+                        origins[0].4
+                    } else {
+                        b.center()
+                    };
+                    let start_angle = (world - pivot).y.atan2((world - pivot).x);
+                    let current_deg = if origins.len() == 1 {
+                        origins[0].2
+                    } else {
+                        0.0
+                    };
+                    self.begin("Rotate");
+                    let snapshot = origins
+                        .iter()
+                        .flat_map(|(id, _, _, _, _)| self.doc.subtree(*id))
+                        .filter_map(|id| self.doc.get(id).cloned())
+                        .collect();
+                    self.gesture = Gesture::Rotate {
+                        pivot,
+                        start_angle,
+                        current_deg,
                         origins,
                         snapshot,
                     };
@@ -1365,8 +1444,8 @@ impl Editor {
                 bounds0,
                 origins,
                 snapshot,
+                rotated_xf0,
             } => {
-                let nb = self.resize_bounds(handle, start, world, bounds0);
                 // Restore the drag-start state, then apply this frame's size from it.
                 {
                     let mut tx = self.tx();
@@ -1377,31 +1456,84 @@ impl Editor {
                     }
                 }
                 let ignore_constraints = self.mods.command();
-                let sx = if bounds0.w > 1e-9 {
-                    nb.w / bounds0.w
-                } else {
-                    1.0
-                };
-                let sy = if bounds0.h > 1e-9 {
-                    nb.h / bounds0.h
-                } else {
-                    1.0
-                };
-                for (id, r0) in &origins {
-                    let wr = Rect::new(
-                        nb.x + (r0.x - bounds0.x) * sx,
-                        nb.y + (r0.y - bounds0.y) * sy,
-                        (r0.w * sx).max(0.0),
-                        (r0.h * sy).max(0.0),
-                    );
-                    let parent = self.doc.get(*id).and_then(|n| n.parent);
-                    let o = self.doc.parent_origin(parent);
-                    let old = self.doc.get(*id).map(|n| n.rect).unwrap_or_default();
-                    let new = wr.translate(V2::ZERO - o);
+                if let (Some(xf0), Some((id, _))) = (rotated_xf0, origins.first())
+                    && let Some(inv) = xf0.inverse()
+                    && let Some(n0) = snapshot.iter().find(|n| n.id == *id)
+                {
+                    let (hx, hy) = handle;
+                    let d = inv.apply(world) - inv.apply(start);
+                    let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, n0.rect.w, n0.rect.h);
+                    let sym = self.mods.alt;
+                    if hx == 0.0 {
+                        x0 += d.x;
+                        if sym {
+                            x1 -= d.x;
+                        }
+                    } else if hx == 1.0 {
+                        x1 += d.x;
+                        if sym {
+                            x0 -= d.x;
+                        }
+                    }
+                    if hy == 0.0 {
+                        y0 += d.y;
+                        if sym {
+                            y1 -= d.y;
+                        }
+                    } else if hy == 1.0 {
+                        y1 += d.y;
+                        if sym {
+                            y0 -= d.y;
+                        }
+                    }
+                    if self.mods.shift && n0.rect.w > 0.0 && n0.rect.h > 0.0 {
+                        let aspect = n0.rect.w / n0.rect.h;
+                        let (w, h) = ((x1 - x0).abs(), (y1 - y0).abs());
+                        let (nw, nh) = if hy == 0.5 || (hx != 0.5 && w / aspect >= h) {
+                            (w, w / aspect)
+                        } else {
+                            (h * aspect, h)
+                        };
+                        if hx == 0.0 {
+                            x0 = x1 - nw;
+                        } else if hx == 1.0 {
+                            x1 = x0 + nw;
+                        } else {
+                            let c = (x0 + x1) * 0.5;
+                            x0 = c - nw * 0.5;
+                            x1 = c + nw * 0.5;
+                        }
+                        if hy == 0.0 {
+                            y0 = y1 - nh;
+                        } else if hy == 1.0 {
+                            y1 = y0 + nh;
+                        } else {
+                            let c = (y0 + y1) * 0.5;
+                            y0 = c - nh * 0.5;
+                            y1 = c + nh * 0.5;
+                        }
+                    }
+                    let min_s = 1.0 / self.camera.zoom;
+                    let nw = (x1 - x0).max(min_s);
+                    let nh = (y1 - y0).max(min_s);
+                    if hx == 0.0 {
+                        x0 = x1 - nw;
+                    } else if hx == 1.0 {
+                        x1 = x0 + nw;
+                    }
+                    if hy == 0.0 {
+                        y0 = y1 - nh;
+                    } else if hy == 1.0 {
+                        y1 = y0 + nh;
+                    }
+                    let new_center = n0
+                        .local_to_parent()
+                        .apply(v2((x0 + x1) * 0.5, (y0 + y1) * 0.5));
+                    let new = Rect::new(new_center.x - nw * 0.5, new_center.y - nh * 0.5, nw, nh);
+                    let old = n0.rect;
                     let mut tx = self.tx();
                     if let Some(n) = tx.node_mut(*id) {
                         n.set_rect_scaling(new);
-                        // Manual resizing fixes the size (no more hug/fill) on that axis.
                         if (new.w - old.w).abs() > 1e-9 {
                             n.layout_child.sizing[0] = crate::model::Sizing::Fixed;
                         }
@@ -1414,6 +1546,46 @@ impl Editor {
                         crate::layout::resize_children(&mut tx, *id, old, new);
                     }
                     self.fit_text(*id);
+                } else {
+                    let nb = self.resize_bounds(handle, start, world, bounds0);
+                    let sx = if bounds0.w > 1e-9 {
+                        nb.w / bounds0.w
+                    } else {
+                        1.0
+                    };
+                    let sy = if bounds0.h > 1e-9 {
+                        nb.h / bounds0.h
+                    } else {
+                        1.0
+                    };
+                    for (id, r0) in &origins {
+                        let wr = Rect::new(
+                            nb.x + (r0.x - bounds0.x) * sx,
+                            nb.y + (r0.y - bounds0.y) * sy,
+                            (r0.w * sx).max(0.0),
+                            (r0.h * sy).max(0.0),
+                        );
+                        let parent = self.doc.get(*id).and_then(|n| n.parent);
+                        let o = self.doc.parent_origin(parent);
+                        let old = self.doc.get(*id).map(|n| n.rect).unwrap_or_default();
+                        let new = wr.translate(V2::ZERO - o);
+                        let mut tx = self.tx();
+                        if let Some(n) = tx.node_mut(*id) {
+                            n.set_rect_scaling(new);
+                            // Manual resizing fixes the size (no more hug/fill) on that axis.
+                            if (new.w - old.w).abs() > 1e-9 {
+                                n.layout_child.sizing[0] = crate::model::Sizing::Fixed;
+                            }
+                            if (new.h - old.h).abs() > 1e-9 {
+                                n.layout_child.sizing[1] = crate::model::Sizing::Fixed;
+                            }
+                        }
+                        let group = tx.doc().get(*id).is_some_and(|n| n.is_group());
+                        if group || !ignore_constraints {
+                            crate::layout::resize_children(&mut tx, *id, old, new);
+                        }
+                        self.fit_text(*id);
+                    }
                 }
                 let ids: Vec<NodeId> = origins.iter().map(|(id, _)| *id).collect();
                 self.mark_overrides(&ids, "size");
@@ -1422,6 +1594,63 @@ impl Editor {
                     handle,
                     start,
                     bounds0,
+                    origins,
+                    snapshot,
+                    rotated_xf0,
+                };
+            }
+            Gesture::Rotate {
+                pivot,
+                start_angle,
+                origins,
+                snapshot,
+                ..
+            } => {
+                {
+                    let mut tx = self.tx();
+                    for n in &snapshot {
+                        if tx.doc().get(n.id) != Some(n) {
+                            tx.put(n.clone());
+                        }
+                    }
+                }
+                let cur_angle = (world - pivot).y.atan2((world - pivot).x);
+                let mut delta_deg = (cur_angle - start_angle).to_degrees();
+                let single = origins.len() == 1;
+                if self.mods.shift {
+                    delta_deg = if single {
+                        let base = origins[0].2;
+                        ((base + delta_deg) / 15.0).round() * 15.0 - base
+                    } else {
+                        (delta_deg / 15.0).round() * 15.0
+                    };
+                }
+                let delta_rad = delta_deg.to_radians();
+                let current_deg = if single {
+                    crate::geom::normalize_degrees(origins[0].2 + delta_deg)
+                } else {
+                    crate::geom::normalize_degrees(delta_deg)
+                };
+                {
+                    let mut tx = self.tx();
+                    for (id, r0, rot0, pxf, center0) in &origins {
+                        if let Some(n) = tx.node_mut(*id) {
+                            n.rotation = crate::geom::normalize_degrees(*rot0 + delta_deg);
+                            if !single && let Some(inv_p) = pxf.inverse() {
+                                let nc = inv_p.apply(center0.rotate_about(pivot, delta_rad));
+                                n.rect =
+                                    Rect::new(nc.x - r0.w * 0.5, nc.y - r0.h * 0.5, r0.w, r0.h);
+                            }
+                        }
+                    }
+                }
+                let ids: Vec<NodeId> = origins.iter().map(|(id, _, _, _, _)| *id).collect();
+                self.mark_overrides(&ids, "rotation");
+                self.fixup();
+                self.gesture = Gesture::Rotate {
+                    pivot,
+                    start_angle,
+                    current_deg,
                     origins,
                     snapshot,
                 };
@@ -1436,7 +1665,7 @@ impl Editor {
                     if !n.visible || n.locked || sel.contains(&id) {
                         continue;
                     }
-                    let Some(wr) = self.doc.world_rect(id) else {
+                    let Some(wr) = self.doc.world_bounds(id) else {
                         continue;
                     };
                     // Top-level frames must be fully enclosed; everything else just intersect.
@@ -1514,11 +1743,13 @@ impl Editor {
                 self.gesture = Gesture::Laser;
             }
             Gesture::TextSelect { id } => {
-                if let (Some(n), Some(wr)) = (self.doc.get(id), self.doc.world_rect(id))
-                    && let Some(l) = text::layout_node(n)
+                if let (Some(n), Some(inv)) = (
+                    self.doc.get(id),
+                    self.doc.node_transform(id).and_then(|xf| xf.inverse()),
+                ) && let Some(l) = text::layout_node(n)
                     && let Some(te) = &mut self.text_edit
                 {
-                    te.caret = l.hit(world - wr.min() - text::text_offset(n));
+                    te.caret = l.hit(inv.apply(world) - text::text_offset(n));
                 }
                 self.gesture = Gesture::TextSelect { id };
             }
@@ -1655,7 +1886,7 @@ impl Editor {
                 self.guides.clear();
                 self.commit();
             }
-            Gesture::Resize { .. } => {
+            Gesture::Resize { .. } | Gesture::Rotate { .. } => {
                 self.guides.clear();
                 self.commit();
             }
@@ -1890,7 +2121,12 @@ impl Editor {
         let len = t.chars().count();
         let caret = match (at_world, text::layout_node(n)) {
             (Some(p), Some(l)) => {
-                let local = p - self.doc.world_rect(id).unwrap().min() - text::text_offset(n);
+                let inv = self
+                    .doc
+                    .node_transform(id)
+                    .and_then(|xf| xf.inverse())
+                    .unwrap_or_default();
+                let local = inv.apply(p) - text::text_offset(n);
                 l.hit(local)
             }
             _ => len,
@@ -2210,6 +2446,7 @@ impl Editor {
         match std::mem::replace(&mut self.gesture, Gesture::None) {
             Gesture::Move { .. }
             | Gesture::Resize { .. }
+            | Gesture::Rotate { .. }
             | Gesture::Create { .. }
             | Gesture::Draw { .. }
             | Gesture::PathPart { .. }

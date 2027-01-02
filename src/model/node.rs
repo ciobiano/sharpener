@@ -3,7 +3,7 @@
 use super::paint::{
     BlendMode, Cap, InstanceLink, Join, LayoutChild, Paint, StrokeAlign, TextStyle,
 };
-use crate::geom::{Rect, V2};
+use crate::geom::{Rect, Transform, V2};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -297,6 +297,9 @@ pub enum NodeKind {
 fn yes() -> bool {
     true
 }
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
+}
 fn arrow_head() -> Head {
     Head::Arrow
 }
@@ -408,6 +411,9 @@ pub struct Node {
     pub kind: NodeKind,
     /// Bounds relative to the parent frame's origin (or the world for root nodes).
     pub rect: Rect,
+    /// Clockwise rotation in degrees around `rect.center()` (in y-down canvas space).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f64,
     #[serde(default)]
     pub style: Style,
     #[serde(default = "yes")]
@@ -505,6 +511,7 @@ impl Node {
             name: kind.type_name().to_string(),
             kind,
             rect,
+            rotation: 0.0,
             style,
             visible: true,
             locked: false,
@@ -531,6 +538,21 @@ impl Node {
 
     pub fn is_frame(&self) -> bool {
         matches!(self.kind, NodeKind::Frame { .. })
+    }
+
+    /// The node's own bounds anchored at its local origin `(0, 0)`.
+    pub fn local_rect(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.rect.w, self.rect.h)
+    }
+
+    /// Transform from this node's local space `(0, 0, w, h)` to its parent's local space.
+    pub fn local_to_parent(&self) -> Transform {
+        if self.rotation.abs() < 1e-9 {
+            Transform::translate(self.rect.min())
+        } else {
+            Transform::rotate_about(self.rect.center(), self.rotation.to_radians())
+                .concat(Transform::translate(self.rect.min()))
+        }
     }
 
     /// Change the local bounds, scaling intrinsic geometry (ink, lines) to match.

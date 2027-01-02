@@ -4,7 +4,7 @@ use super::draw;
 use super::mesh::{Batch, MeshBuilder};
 use super::tess::{Piece, Tess};
 use crate::editor::{Editor, hit, snap::Guide};
-use crate::geom::{Camera, Rect, V2, v2};
+use crate::geom::{Camera, Rect, Transform, V2, v2};
 use crate::model::{BlendMode, Node, Paint};
 use crate::model::{Color, Document, NodeId, NodeKind, TextAlign};
 use crate::text;
@@ -102,7 +102,7 @@ pub enum ItemScope {
 
 struct Entry {
     node: Node,
-    wr: Rect,
+    xf: Transform,
     opacity: f64,
     bucket: i32,
     pieces: Arc<Vec<Piece>>,
@@ -170,9 +170,9 @@ impl SceneCache {
         let all = doc.root.clone();
         for id in roots.unwrap_or(&all) {
             let op = draw::inherited_opacity(doc, *id);
-            let origin = doc.parent_origin(doc.get(*id).and_then(|n| n.parent));
+            let parent_xf = doc.parent_transform(doc.get(*id).and_then(|n| n.parent));
             self.walk(
-                doc, *id, origin, None, op, bucket, &mut tess, cull, &mut out,
+                doc, *id, parent_xf, None, op, bucket, &mut tess, cull, &mut out,
             );
         }
         // Evict entries for deleted or long-unseen nodes when the cache grows large.
@@ -188,7 +188,7 @@ impl SceneCache {
         &mut self,
         doc: &Document,
         id: NodeId,
-        origin: V2,
+        parent_xf: Transform,
         clip: Option<Rect>,
         parent_opacity: f64,
         bucket: i32,
@@ -200,6 +200,7 @@ impl SceneCache {
         if !n.visible {
             return;
         }
+        let xf = parent_xf.concat(n.local_to_parent());
         // A layer with visible filters renders as a scope: markers around its items.
         let layer = super::filters::visible(&n.style.filters);
         let backdrop = super::filters::visible(&n.style.backdrop_filters);
@@ -207,7 +208,7 @@ impl SceneCache {
             self.walk_node(
                 doc,
                 id,
-                origin,
+                parent_xf,
                 clip,
                 parent_opacity,
                 bucket,
@@ -218,12 +219,15 @@ impl SceneCache {
             );
             return;
         }
-        let wr = n.rect.translate(origin);
         let begin = out.len();
         let mask = if backdrop.is_empty() {
             Default::default()
+        } else if xf.is_unrotated() {
+            backdrop_mask(tess, n, Rect::new(xf.tx, xf.ty, n.rect.w, n.rect.h))
         } else {
-            backdrop_mask(tess, n, wr)
+            let mut m = backdrop_mask(tess, n, n.local_rect());
+            m.transform(xf);
+            m
         };
         let mask_bounds = super::filters::mesh_bounds(&mask);
         let reach = super::filters::reach(&n.style.filters);
@@ -231,6 +235,8 @@ impl SceneCache {
         let scope = |bounds: Option<Rect>| super::filters::Scope {
             mask: mask.clone(),
             mask_bounds,
+            clip_mask: None,
+            copy_backdrop: false,
             filters: layer.clone(),
             backdrop: backdrop.clone(),
             blend: n.style.blend,
@@ -249,7 +255,7 @@ impl SceneCache {
         self.walk_node(
             doc,
             id,
-            origin,
+            parent_xf,
             clip,
             parent_opacity,
             bucket,
@@ -281,7 +287,7 @@ impl SceneCache {
         &mut self,
         doc: &Document,
         id: NodeId,
-        origin: V2,
+        parent_xf: Transform,
         clip: Option<Rect>,
         parent_opacity: f64,
         bucket: i32,
@@ -291,7 +297,13 @@ impl SceneCache {
         scoped: bool,
     ) {
         let Some(n) = doc.get(id) else { return };
-        let wr = n.rect.translate(origin);
+        let xf = parent_xf.concat(n.local_to_parent());
+        let unrotated = xf.is_unrotated();
+        let draw_rect = if unrotated {
+            Rect::new(xf.tx, xf.ty, n.rect.w, n.rect.h)
+        } else {
+            n.local_rect()
+        };
         // A layer with a `filter` leaves its own opacity to the composite (see `Scope`).
         let own = if scoped && !super::filters::visible(&n.style.filters).is_empty() {
             1.0
@@ -299,7 +311,12 @@ impl SceneCache {
             n.style.opacity
         };
         let opacity = parent_opacity * own;
-        let bounds = draw::draw_bounds(n, wr).inflate(super::filters::reach(&n.style.filters));
+        let reach = super::filters::reach(&n.style.filters);
+        let bounds = if unrotated {
+            draw::draw_bounds(n, draw_rect).inflate(reach)
+        } else {
+            xf.map_rect_bounds(draw::draw_bounds(n, draw_rect).inflate(reach))
+        };
         let visible = cull.is_none_or(|c| c.intersects(&bounds))
             && clip.is_none_or(|c| c.intersects(&bounds));
         let mut over: Option<Arc<Vec<Piece>>> = None;
@@ -308,7 +325,7 @@ impl SceneCache {
             let light_ink = self.dark_canvas && default_ink_on_canvas(doc, n);
             let hit = self.entries.get(&id).is_some_and(|e| {
                 e.bucket == bucket
-                    && e.wr == wr
+                    && e.xf == xf
                     && e.opacity == opacity
                     && e.light_ink == light_ink
                     && e.node == *n
@@ -318,19 +335,25 @@ impl SceneCache {
                 self.last_misses += 1;
                 let shown = light_ink.then(|| with_light_ink(n));
                 let shown = shown.as_ref().unwrap_or(n);
-                let pieces = Arc::new(super::effects::node_pieces_in(
-                    tess,
-                    Some(doc),
-                    shown,
-                    wr,
-                    opacity,
-                ));
-                let over = Arc::new(super::effects::outline_pieces(tess, shown, wr, opacity));
+                let mut pieces =
+                    super::effects::node_pieces_in(tess, Some(doc), shown, draw_rect, opacity);
+                let mut over_pieces =
+                    super::effects::outline_pieces(tess, shown, draw_rect, opacity);
+                if !unrotated {
+                    for p in &mut pieces {
+                        p.mesh.transform(xf);
+                    }
+                    for p in &mut over_pieces {
+                        p.mesh.transform(xf);
+                    }
+                }
+                let pieces = Arc::new(pieces);
+                let over = Arc::new(over_pieces);
                 self.entries.insert(
                     id,
                     Entry {
                         node: n.clone(),
-                        wr,
+                        xf,
                         opacity,
                         bucket,
                         pieces,
@@ -364,9 +387,14 @@ impl SceneCache {
         if n.children.is_empty() {
             return;
         }
+        let frame_aabb = if unrotated {
+            draw_rect
+        } else {
+            xf.map_rect_bounds(n.local_rect())
+        };
         let child_clip = match n.kind {
             NodeKind::Frame { clip: true } => {
-                match clip.map_or(Some(wr), |c| c.intersection(&wr)) {
+                match clip.map_or(Some(frame_aabb), |c| c.intersection(&frame_aabb)) {
                     Some(c) => Some(c),
                     None => return,
                 }
@@ -374,13 +402,49 @@ impl SceneCache {
             _ => clip,
         };
         if matches!(n.kind, NodeKind::Frame { clip: true })
-            && cull.is_some_and(|c| !c.intersects(&wr))
+            && cull.is_some_and(|c| !c.intersects(&frame_aabb))
         {
             return;
         }
-        let o = wr.min();
+        let rotated_clip = matches!(n.kind, NodeKind::Frame { clip: true }) && !unrotated;
+        let child_begin = out.len();
+        if rotated_clip {
+            let mut clip_mask = backdrop_mask(tess, n, n.local_rect());
+            clip_mask.transform(xf);
+            out.push(Item {
+                id,
+                pieces: Arc::new(Vec::new()),
+                clip: child_clip,
+                blend: BlendMode::Normal,
+                scope: ItemScope::Begin(Arc::new(super::filters::Scope {
+                    filters: Vec::new(),
+                    backdrop: Vec::new(),
+                    mask: Default::default(),
+                    clip_mask: Some(clip_mask),
+                    copy_backdrop: true,
+                    blend: BlendMode::Normal,
+                    clip: child_clip,
+                    opacity: 1.0,
+                    bounds: child_clip,
+                    mask_bounds: None,
+                })),
+            });
+        }
         for c in &n.children {
-            self.walk(doc, *c, o, child_clip, opacity, bucket, tess, cull, out);
+            self.walk(doc, *c, xf, child_clip, opacity, bucket, tess, cull, out);
+        }
+        if rotated_clip {
+            if out.len() == child_begin + 1 {
+                out.pop();
+            } else {
+                out.push(Item {
+                    id,
+                    pieces: Arc::new(Vec::new()),
+                    clip: child_clip,
+                    blend: BlendMode::Normal,
+                    scope: ItemScope::End,
+                });
+            }
         }
         if let Some(pieces) = over {
             out.push(Item {
@@ -632,54 +696,74 @@ fn overlay(mb: &mut MeshBuilder, ed: &Editor, offset: V2, workspace: bool) {
         );
     }
 
-    if let Some(h) = ed.hover.filter(|h| !ed.selection.contains(h))
-        && let Some(wr) = ed.doc.world_rect(h)
-    {
-        outline_node(mb, &v, h, v.rect_to_screen(&wr), accent, 1.5);
+    if let Some(h) = ed.hover.filter(|h| !ed.selection.contains(h)) {
+        outline_node(mb, &v, h, accent, 1.5);
     }
 
     for id in &ed.selection {
-        if let Some(wr) = ed.doc.world_rect(*id) {
-            outline_node(mb, &v, *id, v.rect_to_screen(&wr), accent, 1.0);
-        }
+        outline_node(mb, &v, *id, accent, 1.0);
     }
 
     if let Some(te) = &ed.text_edit {
-        if let (Some(n), Some(wr)) = (ed.doc.get(te.id), ed.doc.world_rect(te.id))
+        if let (Some(n), Some(xf)) = (ed.doc.get(te.id), ed.doc.node_transform(te.id))
             && let Some(l) = text::layout_node(n)
         {
-            let o = v.to_screen(wr.min() + text::text_offset(n));
+            let to = text::text_offset(n);
+            let map_rect =
+                |r: Rect| Transform::rect_corners(r).map(|p| v.to_screen(xf.apply(p + to)));
             if let Some(a) = te.anchor.filter(|a| *a != te.caret) {
                 for (x, top, w, h) in l.selection_rects(a, te.caret) {
-                    mb.rect(
-                        Rect::new(o.x + x * z, o.y + top * z, w * z, h * z),
+                    let pts = map_rect(Rect::new(x, top, w, h));
+                    mb.fill_path(
+                        &MeshBuilder::polygon_path(&pts, true),
                         [accent[0], accent[1], accent[2], 0.25],
+                        FillRule::NonZero,
                     );
                 }
             }
             let (x, top, h) = l.caret(te.caret);
-            mb.rect(
-                Rect::new(o.x + x * z - 0.75, o.y + top * z, 1.5, h * z),
+            let pts = map_rect(Rect::new(x - 0.75 / z, top, 1.5 / z, h));
+            mb.fill_path(
+                &MeshBuilder::polygon_path(&pts, true),
                 accent,
+                FillRule::NonZero,
             );
         }
     } else if let Some(b) = ed.selection_bounds() {
         let sb = v.rect_to_screen(&b);
+        let corners = ed
+            .selection_corners_screen()
+            .map(|cs| cs.map(|p| p + v.offset))
+            .unwrap_or_else(|| Transform::rect_corners(sb));
         if ed.selection.len() > 1 {
             mb.rect_outline(sb, 1.0, accent);
         }
-        let tiny = sb.w.min(sb.h) < 24.0;
+        let tiny = corners[0].dist(corners[1]).min(corners[1].dist(corners[2])) < 24.0;
+        let bilerp = |hx: f64, hy: f64| {
+            let top = corners[0].lerp(corners[1], hx);
+            let bot = corners[3].lerp(corners[2], hx);
+            top.lerp(bot, hy)
+        };
         for (hx, hy) in hit::HANDLES {
             if tiny && (hx == 0.5 || hy == 0.5) {
                 continue;
             }
-            let c = v2(sb.x + sb.w * hx, sb.y + sb.h * hy);
+            let c = bilerp(hx, hy);
             let r = Rect::new(c.x - 4.0, c.y - 4.0, 8.0, 8.0);
             mb.rect(r, [1.0, 1.0, 1.0, 1.0]);
             mb.rect_outline(r, 1.0, accent);
         }
-        // Size badge below the selection.
-        let label = format!("{} × {}", fmt_num(b.w), fmt_num(b.h));
+        // Angle pill while rotating, otherwise size badge below the selection.
+        let label = if let Some(deg) = ed.active_rotation_deg() {
+            format!("{}°", fmt_num(deg))
+        } else if let Some(n) = (ed.selection.len() == 1)
+            .then(|| ed.doc.get(ed.selection[0]))
+            .flatten()
+        {
+            format!("{} × {}", fmt_num(n.rect.w), fmt_num(n.rect.h))
+        } else {
+            format!("{} × {}", fmt_num(b.w), fmt_num(b.h))
+        };
         let w = text::layout(&label, 11.0, None, TextAlign::Left).width;
         let pill = Rect::new(
             sb.center().x - w * 0.5 - 6.0,
@@ -858,27 +942,47 @@ fn vector_edit_overlay(mb: &mut MeshBuilder, ed: &Editor, v: &View, accent: [f32
     }
 }
 
-fn outline_node(mb: &mut MeshBuilder, v: &View, id: NodeId, sr: Rect, color: [f32; 4], w: f64) {
-    let n = v.doc.get(id).unwrap();
-    let z = v.camera.zoom;
+fn outline_node(mb: &mut MeshBuilder, v: &View, id: NodeId, color: [f32; 4], w: f64) {
+    let (Some(n), Some(xf)) = (v.doc.get(id), v.doc.node_transform(id)) else {
+        return;
+    };
+    let lr = n.local_rect();
+    let corners = xf.map_rect_corners(lr).map(|p| v.to_screen(p));
     match &n.kind {
         NodeKind::Frame { .. } | NodeKind::Rect | NodeKind::Text { .. } | NodeKind::Group => {
-            mb.rect_outline(sr, w, color)
+            if xf.is_unrotated() {
+                let sr = v.rect_to_screen(&Rect::new(xf.tx, xf.ty, lr.w, lr.h));
+                mb.rect_outline(sr, w, color);
+            } else {
+                mb.stroke_path(
+                    &MeshBuilder::polygon_path(&corners, true),
+                    w as f32,
+                    color,
+                    LineCap::Round,
+                );
+            }
         }
         NodeKind::Stroke { points, .. } if points.len() > 1 => {
-            let pts: Vec<V2> = points.iter().map(|q| sr.min() + q.pos() * z).collect();
+            let pts: Vec<V2> = points
+                .iter()
+                .map(|q| v.to_screen(xf.apply(q.pos())))
+                .collect();
             mb.stroke_path(
                 &MeshBuilder::polygon_path(&pts, false),
                 w as f32,
                 color,
                 LineCap::Round,
             );
-            mb.rect_outline(sr, 1.0, [color[0], color[1], color[2], 0.5]);
+            mb.stroke_path(
+                &MeshBuilder::polygon_path(&corners, true),
+                1.0,
+                [color[0], color[1], color[2], 0.5],
+                LineCap::Round,
+            );
         }
         _ => {
-            let wr = v.doc.world_rect(id).unwrap();
-            if let Some(path) = draw::shape_path(n, wr) {
-                let sp = path.map(|p| v.to_screen(p));
+            if let Some(path) = draw::shape_path(n, lr) {
+                let sp = path.map(|p| v.to_screen(xf.apply(p)));
                 mb.stroke_path(&sp.to_lyon(), w as f32, color, LineCap::Round);
             }
         }

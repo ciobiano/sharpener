@@ -6,7 +6,7 @@
 //! ExtGState; clipping frames clip. Text is outlined (not selectable), as in the SVG export.
 
 use crate::assets;
-use crate::geom::{Rect, V2};
+use crate::geom::{Rect, Transform, V2};
 use crate::model::{BlendMode, Cap, Color, Document, Join, NodeId, NodeKind, Stop};
 use crate::render::draw::{self, DrawOp, PaintSpec};
 use crate::render::effects;
@@ -427,6 +427,20 @@ impl PageWriter<'_> {
             return;
         }
         let wr = doc.world_rect(id).unwrap();
+        let rotated = n.rotation.abs() > 1e-9;
+        if rotated {
+            let xf = Transform::rotate_about(wr.center(), n.rotation.to_radians());
+            let _ = writeln!(
+                self.out,
+                "q {} {} {} {} {} {} cm",
+                num(xf.a),
+                num(xf.b),
+                num(xf.c),
+                num(xf.d),
+                num(xf.tx),
+                num(xf.ty)
+            );
+        }
         let op = opacity * n.style.opacity;
         let d = draw::node_draw(n, wr, op);
         let (outer, inner) = effects::pdf_shadows(Some(doc), n, wr, op, 0.1);
@@ -442,22 +456,24 @@ impl PageWriter<'_> {
             self.shadow(sh, d.blend);
         }
         self.ops(&d.ops[split..], d.blend);
-        if n.children.is_empty() {
-            return;
+        if !n.children.is_empty() {
+            let clip = matches!(n.kind, NodeKind::Frame { clip: true });
+            if clip {
+                let p = self.emit_path(&draw::shape_path(n, wr).unwrap_or_default());
+                let _ = writeln!(self.out, "q {p}W n");
+            }
+            for c in &n.children {
+                self.node(doc, *c, op);
+            }
+            if clip {
+                self.out.push_str("Q\n");
+            }
+            if draw::outline_after_children(n) {
+                self.ops(&draw::outline_draw(n, wr, op), d.blend);
+            }
         }
-        let clip = matches!(n.kind, NodeKind::Frame { clip: true });
-        if clip {
-            let p = self.emit_path(&draw::shape_path(n, wr).unwrap_or_default());
-            let _ = writeln!(self.out, "q {p}W n");
-        }
-        for c in &n.children {
-            self.node(doc, *c, op);
-        }
-        if clip {
+        if rotated {
             self.out.push_str("Q\n");
-        }
-        if draw::outline_after_children(n) {
-            self.ops(&draw::outline_draw(n, wr, op), d.blend);
         }
     }
 
@@ -565,7 +581,25 @@ pub fn export(pages: &[PdfPage]) -> Vec<u8> {
         }
         for r in &pg.roots {
             let op = draw::inherited_opacity(pg.doc, *r);
-            w.node(pg.doc, *r, op);
+            let parent = pg.doc.get(*r).and_then(|n| n.parent);
+            let pxf = pg.doc.parent_transform(parent);
+            if pxf.is_unrotated() {
+                w.node(pg.doc, *r, op);
+            } else {
+                let m = pxf.concat(Transform::translate(-pg.doc.parent_origin(parent)));
+                let _ = writeln!(
+                    w.out,
+                    "q {} {} {} {} {} {} cm",
+                    num(m.a),
+                    num(m.b),
+                    num(m.c),
+                    num(m.d),
+                    num(m.tx),
+                    num(m.ty)
+                );
+                w.node(pg.doc, *r, op);
+                w.out.push_str("Q\n");
+            }
         }
         let content = std::mem::take(&mut w.out);
         let res = std::mem::take(&mut w.res);

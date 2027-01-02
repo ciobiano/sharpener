@@ -397,20 +397,28 @@ pub fn normalize_group(tx: &mut Tx, id: NodeId) -> bool {
     let rects: Vec<Rect> = g
         .children
         .iter()
-        .filter_map(|c| tx.doc().get(*c).map(|n| n.rect))
+        .filter_map(|c| {
+            let n = tx.doc().get(*c)?;
+            Some(n.local_to_parent().map_rect_bounds(n.local_rect()))
+        })
         .collect();
     let u = Rect::union_all(&rects).unwrap();
-    if u.x == 0.0 && u.y == 0.0 && u.w == g.rect.w && u.h == g.rect.h {
+    if u.x.abs() < 1e-9
+        && u.y.abs() < 1e-9
+        && (u.w - g.rect.w).abs() < 1e-9
+        && (u.h - g.rect.h).abs() < 1e-9
+    {
         return false;
     }
     let d = v2(u.x, u.y);
     let kids = g.children.clone();
-    let gr = g.rect;
+    let new_center = g.local_to_parent().apply(u.center());
     for c in kids {
         let n = tx.node_mut(c).unwrap();
         n.rect = n.rect.translate(V2::ZERO - d);
     }
-    tx.node_mut(id).unwrap().rect = Rect::new(gr.x + d.x, gr.y + d.y, u.w, u.h);
+    tx.node_mut(id).unwrap().rect =
+        Rect::new(new_center.x - u.w * 0.5, new_center.y - u.h * 0.5, u.w, u.h);
     true
 }
 
