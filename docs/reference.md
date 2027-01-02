@@ -52,7 +52,7 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 | Local projects, recents grid, trash | (cloud dashboard) | ✓ (cloud) | (single file) | ✅ Folders in `~/Documents/Sharpener`, thumbnails, rename/duplicate/trash/restore |
 | Autosave, crash-safe, versioned files | ✓ (cloud) | ✓ (cloud) | ✓ (browser storage) | ✅ 1 s autosave, atomic writes, migration chain (page v1→v3) |
 | Pages, infinite canvas per page | ✓ | ✓ | – | ✅ Per-page history and camera, reorder/duplicate/delete |
-| Frames with clipping | ✓ | ✓ | ✓ | ✅ ⚠️ clip is rectangular (corner radius not clipped) |
+| Frames with clipping | ✓ | ✓ | ✓ | ✅ Rectangular and rounded-corner clipping on canvas, SVG, PDF, and hit-testing |
 | Groups | ✓ | ✓ | ✓ | ✅ Bounds follow children, click selects group, double-click enters, scale on resize |
 | Components, instances, overrides | – | ✓ | (library only) | ✅ Live sync, per-property overrides, reset, detach, go to main |
 | Auto layout (direction, gap, padding, hug/fill/fixed, wrap) | ✓ (flexbox) | ✓ | – | ✅ Drag-reorder in flow, space-between, absolute children |
@@ -63,7 +63,7 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 | Image fills | ✓ | ✓ | ✓ (image element) | ✅ Fill/fit/stretch/tile, place image (⌘⇧K), drag-and-drop, stored in project |
 | Strokes: width, align, dash, caps, joins | ✓ | ✓ | ✓ | ✅ |
 | Corner radius (per corner), polygons, stars | ✓ | ✓ | – | ✅ |
-| Opacity, blend modes | ✓ | ✓ | ✓ (opacity) | ✅ ⚠️ canvas renders 5 modes exactly, all 16 exact in SVG |
+| Opacity, blend modes | ✓ | ✓ | ✓ (opacity) | ✅ Group/container opacity and all 16 CSS blend modes on canvas and SVG |
 | Rich text (per-range bold/italic/size/colour) | ✓ | ✓ | – | ✅ Plus underline, strikethrough, line height, letter spacing |
 | Align / distribute | ✓ | ✓ | ✓ | ✅ ⌥A/D/W/S/H/V, ⌥⇧H/V |
 | Smart guides, spacing, measurement | ✓ | ✓ | – | ✅ Edge/center snap, equal spacing, ⌥-hover distances |
@@ -83,10 +83,6 @@ Known gaps), ⏳ planned in a later milestone, ❌ not planned.
 
 * **Paper's document model is HTML/CSS.** Sharpener uses geometric nodes with flexbox-like auto
   layout on frames, not HTML and CSS.
-* **Rendering approximations.** Frame clipping is a rectangle (scissor), so rounded frames
-  don't clip their corners. Group opacity multiplies into children instead of compositing the
-  group. Overlay, color dodge/burn, hard/soft light, difference, exclusion, hue, saturation,
-  color and luminosity blend as Normal on the canvas (they are exact in SVG export).
 * **Booleans are destructive**: the result is a new vector path with flattened curves.
   Gradients are edited in the inspector only.
 * **macOS testing is thin.** The notarized universal build runs on an M4 Pro Mac under the

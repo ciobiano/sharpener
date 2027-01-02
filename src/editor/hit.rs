@@ -12,8 +12,18 @@ const HIT_SLOP_PX: f64 = 4.0;
 pub fn inside_ancestor_clips(doc: &Document, id: NodeId, p: V2) -> bool {
     doc.ancestors(id).into_iter().all(|a| {
         let n = doc.get(a).unwrap();
-        !matches!(n.kind, NodeKind::Frame { clip: true })
-            || doc.world_rect(a).is_some_and(|r| r.contains(p))
+        if !matches!(n.kind, NodeKind::Frame { clip: true }) {
+            return true;
+        }
+        let Some(r) = doc.world_rect(a) else {
+            return false;
+        };
+        if !r.contains(p) {
+            return false;
+        }
+        let radii = n.style.corner_radii();
+        !radii.iter().any(|&x| x > 0.0)
+            || crate::vector::rounded_rect(r, radii).contains(p, false, 0.25)
     })
 }
 
