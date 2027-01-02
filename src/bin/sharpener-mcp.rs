@@ -17,14 +17,16 @@ use rmcp::service::{NotificationContext, RequestContext, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{ErrorData, RoleClient, RoleServer, ServerHandler, ServiceExt};
 use sharpener::mcp::{self, server};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tokio::sync::Mutex;
 
 const USAGE: &str = "\
 sharpener-mcp: stdio MCP bridge to the running Sharpener app
 
 USAGE:
-  sharpener-mcp           serve MCP on stdin/stdout (what agent harnesses run)
-  sharpener-mcp --claude-channel   also deliver new comment mentions to Claude Code
+  sharpener-mcp           serve MCP on stdin/stdout with auto harness detection and live comment push
+  sharpener-mcp --claude-channel   enable Claude Code channel protocol compatibility explicitly
   sharpener-mcp --deliver-mentions NAME -- PROGRAM [ARGS...]
                          send each new mention as JSON to the program on stdin
   sharpener-mcp --url     print the HTTP endpoints it would use, in order
@@ -32,23 +34,31 @@ USAGE:
 
 Each open Sharpener app serves MCP on its own port (29980 unless SHARPENER_MCP_PORT says
 otherwise) and lists itself for this bridge, so it finds the installed app and dev builds on
-other ports without setup. Tool calls go to the newest open app; comments are delivered from
-all of them. Set SHARPENER_MCP_PORT in the bridge's environment to use one port only.
+other ports without setup. Tool calls go to the newest open app; comments are pushed from all
+of them. Set SHARPENER_MCP_PORT in the bridge's environment to use one port only, or
+SHARPENER_AGENT_NAME to override the detected agent name.
 ";
 
 type Client = RunningService<RoleClient, ClientConfig>;
 
 struct Bridge {
-    /// Starting cursors per open app, when this bridge also delivers comments to Claude Code.
-    channel_cursor: Option<tokio::sync::OnceCell<Vec<channel::Start>>>,
+    detected_local: Option<String>,
+    force_claude_channel: bool,
+    claude_channel: AtomicBool,
+    agent_name: std::sync::Mutex<Option<String>>,
+    /// Starting cursors per open app, established during initialize so nothing is missed.
+    channel_cursor: tokio::sync::OnceCell<Vec<channel::Start>>,
     listener_started: std::sync::Once,
     client: std::sync::Arc<Mutex<Option<Client>>>,
 }
 
-async fn connect_slot(
-    slot: &Mutex<Option<Client>>,
-    client: Option<Implementation>,
-) -> Result<(), String> {
+fn bridge_tool_client_info(agent_name: &str) -> Implementation {
+    let mut info = Implementation::new(agent_name, env!("CARGO_PKG_VERSION"));
+    info.description = Some(mcp::mentions::BRIDGE_TOOL_MARKER.into());
+    info
+}
+
+async fn connect_slot(slot: &Mutex<Option<Client>>, client: Implementation) -> Result<(), String> {
     if slot.lock().await.is_some() {
         return Ok(());
     }
@@ -60,9 +70,7 @@ async fn connect_slot(
         let url = mcp::url(port);
         let transport = StreamableHttpClientTransport::from_uri(url.clone());
         let mut config = ClientConfig::default();
-        if let Some(c) = &client {
-            config.client_info = c.clone();
-        }
+        config.client_info = client.clone();
         match config.serve(transport).await {
             Ok(c) => {
                 let mut guard = slot.lock().await;
@@ -81,14 +89,20 @@ async fn connect_slot(
 }
 
 impl Bridge {
+    fn resolve_name(&self, raw: Option<&str>) -> String {
+        mcp::identity::resolve_client_name(raw, None, self.detected_local.as_deref())
+            .unwrap_or_else(|| "MCP Client".into())
+    }
+
     async fn forward(
         &self,
         params: CallToolRequestParams,
-        client: Option<Implementation>,
+        agent_name: &str,
     ) -> Result<CallToolResult, String> {
+        let client_info = bridge_tool_client_info(agent_name);
         // One retry with a fresh connection covers an app restart between calls.
         for attempt in 0..2 {
-            connect_slot(&self.client, client.clone()).await?;
+            connect_slot(&self.client, client_info.clone()).await?;
             let res = {
                 let guard = self.client.lock().await;
                 guard.as_ref().unwrap().call_tool(params.clone()).await
@@ -109,22 +123,17 @@ impl Bridge {
 impl ServerHandler for Bridge {
     fn get_info(&self) -> ServerConfig {
         let mut info = server::info();
-        if self.channel_cursor.is_some() {
+        if self.force_claude_channel || self.claude_channel.load(Ordering::Acquire) {
             info.capabilities
                 .experimental
                 .get_or_insert_with(Default::default)
                 .insert("claude/channel".into(), Default::default());
-            info = info.with_instructions(format!(
-                "{}\n{}",
-                mcp::tools::INSTRUCTIONS,
-                channel::INSTRUCTIONS
-            ));
         }
         info
     }
 
     fn supported_protocol_versions(&self) -> std::borrow::Cow<'static, [ProtocolVersion]> {
-        std::borrow::Cow::Borrowed(if self.channel_cursor.is_some() {
+        std::borrow::Cow::Borrowed(if self.force_claude_channel {
             ProtocolVersion::known_up_to(&ProtocolVersion::V_2025_11_25)
         } else {
             ProtocolVersion::KNOWN_VERSIONS
@@ -137,29 +146,57 @@ impl ServerHandler for Bridge {
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::InitializeResult, ErrorData> {
         context.peer.set_peer_info(request.clone());
-        let info = self.negotiate_initialize(&request)?;
-        if let Some(cursor) = &self.channel_cursor {
-            cursor.get_or_init(channel::initial_cursors).await;
+        let raw = request
+            .client_info
+            .title
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or(&request.client_info.name);
+        let mut agent_name = self.resolve_name(Some(raw));
+        if self.force_claude_channel && agent_name == "MCP Client" {
+            agent_name = "Claude Code".into();
         }
+        let is_claude = self.force_claude_channel || mcp::identity::is_claude_harness(&agent_name);
+        *self.agent_name.lock().unwrap() = Some(agent_name.clone());
+        self.claude_channel.store(is_claude, Ordering::Release);
+        let mut info = self.negotiate_initialize(&request)?;
+        if is_claude {
+            info.capabilities
+                .experimental
+                .get_or_insert_with(Default::default)
+                .insert("claude/channel".into(), Default::default());
+        }
+        let timeout = if self.force_claude_channel {
+            Duration::from_secs(2)
+        } else {
+            Duration::from_millis(300)
+        };
+        let _ = self
+            .channel_cursor
+            .get_or_init(|| channel::initial_cursors(&agent_name, timeout))
+            .await;
         Ok(info)
     }
 
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
-        let slot = self.client.clone();
-        let info = context.peer.peer_info().map(|p| p.client_info.clone());
-        tokio::spawn(async move {
-            let _ =
-                tokio::time::timeout(std::time::Duration::from_secs(2), connect_slot(&slot, info))
-                    .await;
+        let agent = self
+            .agent_name
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| self.resolve_name(None));
+        let claude_channel = self.claude_channel.load(Ordering::Acquire);
+        let initial = self.channel_cursor.get().cloned().unwrap_or_default();
+        self.listener_started.call_once(|| {
+            tokio::spawn(channel::watch(
+                std::sync::Arc::new(channel::Destination::McpPeer {
+                    peer: context.peer,
+                    agent,
+                    claude_channel,
+                }),
+                initial,
+            ));
         });
-        if let Some(cursor) = &self.channel_cursor {
-            self.listener_started.call_once(|| {
-                tokio::spawn(channel::watch(
-                    std::sync::Arc::new(channel::Destination::Claude(context.peer)),
-                    cursor.get().cloned().unwrap_or_default(),
-                ));
-            });
-        }
     }
 
     async fn list_tools(
@@ -175,8 +212,11 @@ impl ServerHandler for Bridge {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let client = context.client_info();
-        let r = match self.forward(request, client).await {
+        let raw = context
+            .client_info()
+            .map(|c| c.title.filter(|t| !t.trim().is_empty()).unwrap_or(c.name));
+        let agent_name = self.resolve_name(raw.as_deref());
+        let r = match self.forward(request, &agent_name).await {
             Ok(mut r) => {
                 // The app may have answered over an older protocol revision (no resultType);
                 // 2026-07-28 clients require it. rmcp drops it again for older-revision peers.
@@ -242,11 +282,13 @@ fn main() -> std::process::ExitCode {
             .await;
             return Ok(());
         }
+        let force_claude_channel = args.iter().any(|a| a == "--claude-channel");
         let bridge = Bridge {
-            channel_cursor: args
-                .iter()
-                .any(|a| a == "--claude-channel")
-                .then(Default::default),
+            detected_local: mcp::identity::detect_local_harness(),
+            force_claude_channel,
+            claude_channel: AtomicBool::new(force_claude_channel),
+            agent_name: std::sync::Mutex::new(None),
+            channel_cursor: Default::default(),
             listener_started: Default::default(),
             client: std::sync::Arc::new(Mutex::new(None)),
         };

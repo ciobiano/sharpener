@@ -691,7 +691,7 @@ fn mcp_presence_ui_states() {
     } else {
         e.mcp_port = Some(29_980);
         e.comments
-            .mcp_agents
+            .connected_agents
             .push(Author::agent(Some("Antigravity")));
         let me = e.me.clone();
         let p1 = Pin::new(&e.doc, &page, Some(nodes[0]), at(&e, 0, 60.0, 40.0));
@@ -814,8 +814,8 @@ fn mcp_presence_ui_states() {
                 "expected @agent autocomplete badge: {texts_seen:?}"
             );
             assert!(
-                texts_seen.iter().any(|t| t == "MCP connected"),
-                "expected Antigravity MCP badge: {texts_seen:?}"
+                texts_seen.iter().any(|t| t == "live push"),
+                "expected Antigravity live push badge: {texts_seen:?}"
             );
             painter.paint(
                 &g.device,
@@ -836,6 +836,48 @@ fn mcp_presence_ui_states() {
     }
 }
 
+#[derive(Clone)]
+struct RecordingClient {
+    info: ClientConfig,
+    logs: std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>,
+    customs: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl RecordingClient {
+    fn new(name: &str) -> Self {
+        let mut info = ClientConfig::default();
+        info.client_info.name = name.into();
+        Self {
+            info,
+            logs: Default::default(),
+            customs: Default::default(),
+        }
+    }
+}
+
+impl rmcp::ClientHandler for RecordingClient {
+    fn get_info(&self) -> ClientConfig {
+        self.info.clone()
+    }
+
+    #[allow(deprecated)]
+    async fn on_logging_message(
+        &self,
+        params: rmcp::model::LoggingMessageNotificationParam,
+        _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+    ) {
+        self.logs.lock().unwrap().push(params.logger);
+    }
+
+    async fn on_custom_notification(
+        &self,
+        notification: rmcp::model::CustomNotification,
+        _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+    ) {
+        self.customs.lock().unwrap().push(notification.method);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn http_mcp_client_appears_in_mcp_agents_and_leaves_on_disconnect() {
     let (tx, rx) = std::sync::mpsc::channel::<mcp::Call>();
@@ -849,24 +891,66 @@ async fn http_mcp_client_appears_in_mcp_agents_and_leaves_on_disconnect() {
         std::sync::Arc::new(move |c| tx.lock().unwrap().send(c).is_ok()),
     )
     .unwrap();
-    let mut config = ClientConfig::default();
-    config.client_info.name = "gemini-cli".into();
-    let client = config
+    let handler = RecordingClient::new("gemini-cli");
+    let logs = handler.logs.clone();
+    let customs = handler.customs.clone();
+    let client = handler
         .serve(rmcp::transport::StreamableHttpClientTransport::from_uri(
             running.url(),
         ))
         .await
         .unwrap();
-    let agents = running.mentions.mcp_agents();
-    assert_eq!(agents.len(), 1, "{agents:?}");
-    assert_eq!(agents[0].id, "agent:gemini-cli");
-    assert_eq!(agents[0].name, "Gemini Cli");
-    assert!(running.mentions.connected_agents().is_empty());
+    let connected = running.mentions.connected_agents();
+    assert_eq!(connected.len(), 1, "{connected:?}");
+    assert_eq!(connected[0].id, "agent:gemini-cli");
+    assert_eq!(connected[0].name, "Gemini CLI");
+
+    running.mentions.publish(mcp::mentions::Mention {
+        recipients: vec!["agent:gemini-cli".into()],
+        file_id: None,
+        thread_id: "t1".into(),
+        message_id: "m1".into(),
+        also: Vec::new(),
+        briefs: vec![mcp::mentions::Brief {
+            thread_id: "t1".into(),
+            message_id: "m1".into(),
+            author: "Ann".into(),
+            text: "Make the CTA larger".into(),
+            page: "Page 1".into(),
+            ..Default::default()
+        }],
+    });
+    let mut pushed = false;
+    for _ in 0..80 {
+        let got_log = logs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_deref() == Some("sharpener.comments"));
+        let got_custom = customs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m == mcp::mentions::COMMENT_NOTIFICATION_METHOD);
+        if got_log && got_custom {
+            pushed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        pushed,
+        "expected live HTTP push notifications, got logs={:?}, custom={:?}",
+        *logs.lock().unwrap(),
+        *customs.lock().unwrap()
+    );
 
     client.cancel().await.unwrap();
     let mut emptied = false;
     for _ in 0..40 {
-        if running.mentions.mcp_agents().is_empty() {
+        if running.mentions.mcp_agents().is_empty()
+            && running.mentions.connected_agents().is_empty()
+        {
             emptied = true;
             break;
         }
@@ -874,11 +958,12 @@ async fn http_mcp_client_appears_in_mcp_agents_and_leaves_on_disconnect() {
     }
     assert!(
         emptied,
-        "stateful session should unregister on disconnect: {:?}",
-        running.mentions.mcp_agents()
+        "stateful session should unregister on disconnect: mcp={:?}, push={:?}",
+        running.mentions.mcp_agents(),
+        running.mentions.connected_agents()
     );
 
-    // Stateless 2026-07-28 caller registers via recent_clients.
+    // Stateless 2026-07-28 caller registers via recent_clients with canonical harness casing.
     let body = json!({
         "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {
             "_meta": {
@@ -900,9 +985,12 @@ async fn http_mcp_client_appears_in_mcp_agents_and_leaves_on_disconnect() {
     assert!(response.status().is_success());
     let agents = running.mentions.mcp_agents();
     assert!(
-        agents.iter().any(|a| a.id == "agent:deepseek"),
+        agents
+            .iter()
+            .any(|a| a.id == "agent:deepseek" && a.name == "DeepSeek"),
         "{agents:?}"
     );
+    assert!(running.mentions.connected_agents().is_empty());
     running.stop();
     let _ = worker.join();
 }
@@ -922,20 +1010,22 @@ async fn stdio_bridge_registers_client_on_initialize() {
     .unwrap();
     let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_sharpener-mcp"));
     cmd.env("SHARPENER_MCP_PORT", running.port.to_string());
-    let mut config = ClientConfig::default();
-    config.client_info.name = "Antigravity".into();
-    let client = config
+    cmd.env("ANTIGRAVITY_CLI", "1");
+    let handler = RecordingClient::new("rmcp");
+    let logs = handler.logs.clone();
+    let customs = handler.customs.clone();
+    let client = handler
         .serve(rmcp::transport::TokioChildProcess::new(cmd).unwrap())
         .await
         .unwrap();
     let mut seen = false;
     for _ in 0..80 {
-        if running
-            .mentions
-            .mcp_agents()
-            .iter()
-            .any(|a| a.name == "Antigravity")
-        {
+        let agents = running.mentions.connected_agents();
+        if agents.iter().any(|a| a.name == "Antigravity") {
+            assert!(
+                !agents.iter().any(|a| a.name == "Rmcp" || a.name == "Agent"),
+                "unexpected generic name in {agents:?}"
+            );
             seen = true;
             break;
         }
@@ -943,9 +1033,51 @@ async fn stdio_bridge_registers_client_on_initialize() {
     }
     assert!(
         seen,
-        "expected Antigravity registered on initialize without tool call: {:?}",
+        "expected Antigravity registered for push on initialize without --claude-channel: push={:?}, mcp={:?}",
+        running.mentions.connected_agents(),
         running.mentions.mcp_agents()
     );
+
+    running.mentions.publish(mcp::mentions::Mention {
+        recipients: vec!["agent:antigravity".into()],
+        file_id: None,
+        thread_id: "t2".into(),
+        message_id: "m2".into(),
+        also: Vec::new(),
+        briefs: vec![mcp::mentions::Brief {
+            thread_id: "t2".into(),
+            message_id: "m2".into(),
+            author: "Ann".into(),
+            text: "Tighten the spacing".into(),
+            page: "Page 1".into(),
+            ..Default::default()
+        }],
+    });
+    let mut pushed = false;
+    for _ in 0..80 {
+        let got_log = logs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_deref() == Some("sharpener.comments"));
+        let got_custom = customs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m == mcp::mentions::COMMENT_NOTIFICATION_METHOD);
+        if got_log && got_custom {
+            pushed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        pushed,
+        "expected stdio auto-push notifications, got logs={:?}, custom={:?}",
+        *logs.lock().unwrap(),
+        *customs.lock().unwrap()
+    );
+
     client.cancel().await.unwrap();
     running.stop();
     let _ = worker.join();

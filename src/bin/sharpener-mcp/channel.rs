@@ -1,53 +1,49 @@
 //! Deliver each addressed comment to the listener's chosen host.
-use rmcp::model::{
-    ClientConfig, ClientRequest, CustomNotification, CustomRequest, ServerNotification,
-    ServerResult,
-};
+use rmcp::model::{ClientConfig, ClientRequest, CustomRequest, ServerResult};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{Peer, RoleServer, ServiceExt};
 use serde_json::json;
 use sharpener::comments::Author;
-use sharpener::mcp::mentions::{Batch, Mention, WAIT_METHOD};
+use sharpener::mcp::mentions::{Batch, Mention, WAIT_METHOD, format_mention_content, push_to_peer};
 use std::{process::Stdio, time::Duration};
 use tokio::io::AsyncWriteExt;
-
-pub const INSTRUCTIONS: &str = "A channel event means the person in Sharpener sent you a comment, \
-or several at once. The event says what each comment says, who wrote it, and which layer \
-(nodeId) and page it is on, so you can start on the design directly; call get_comment_thread \
-only for attachments or older replies. Pass the event's fileId to the tools. When a comment \
-is handled, reply in its thread with reply_to_comment_thread and resolve: true.";
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub enum Destination {
-    Claude(Peer<RoleServer>),
-    Command { agent: String, argv: Vec<String> },
+    McpPeer {
+        peer: Peer<RoleServer>,
+        agent: String,
+        claude_channel: bool,
+    },
+    Command {
+        agent: String,
+        argv: Vec<String>,
+    },
 }
 
 impl Destination {
     fn name(&self) -> &str {
         match self {
-            Self::Claude(_) => "Claude Code",
-            Self::Command { agent, .. } => agent,
+            Self::McpPeer { agent, .. } | Self::Command { agent, .. } => agent,
         }
     }
 
     fn open(&self) -> bool {
         match self {
-            Self::Claude(peer) => !peer.is_transport_closed(),
+            Self::McpPeer { peer, .. } => !peer.is_transport_closed(),
             Self::Command { .. } => true,
         }
     }
 
     async fn deliver(&self, mention: &Mention, url: &str) -> Result<(), Error> {
         match self {
-            Self::Claude(peer) => {
-                let event = CustomNotification::new(
-                    "notifications/claude/channel",
-                    Some(json!({ "content": content(mention), "meta": meta(mention) })),
-                );
-                peer.send_notification(ServerNotification::CustomNotification(event))
-                    .await?;
+            Self::McpPeer {
+                peer,
+                claude_channel,
+                ..
+            } => {
+                push_to_peer(peer, mention, *claude_channel).await?;
             }
             Self::Command { argv, .. } => {
                 let mut child = tokio::process::Command::new(&argv[0])
@@ -69,7 +65,7 @@ impl Destination {
     }
 }
 
-/// What a command listener reads in the event's `message`: the same text as Claude Code,
+/// What a command listener reads in the event's `message`: the same text as MCP peer pushes,
 /// so a batch names every comment and not only the first. Only an app that sends ids for
 /// a single comment gets the short pointer.
 fn command_message(m: &Mention) -> String {
@@ -77,90 +73,8 @@ fn command_message(m: &Mention) -> String {
         "Read the indicated message with get_comment_thread and reply in that Sharpener thread."
             .into()
     } else {
-        content(m)
+        format_mention_content(m)
     }
-}
-
-/// What Claude Code reads: one comment, or the list the person sent together. A single
-/// event can be a plain reply in a thread the agent is in, so it does not say "mentioned".
-fn content(m: &Mention) -> String {
-    if m.briefs.is_empty() {
-        return ids_only(m);
-    }
-    let n = m.briefs.len();
-    let mut s = if n == 1 {
-        "New Sharpener comment for you.".to_string()
-    } else {
-        format!("{n} Sharpener comments for you, sent together. Work through each one.")
-    };
-    s.push_str(
-        " What they say and where they are is below, so start on the design; call \
-         get_comment_thread only to see attachments or older replies. When a comment is \
-         handled, say what you changed with reply_to_comment_thread and resolve: true.",
-    );
-    if let Some(f) = &m.file_id {
-        s.push_str(&format!(" Pass fileId {f} to the tools."));
-    }
-    for (i, b) in m.briefs.iter().enumerate() {
-        let place = match (&b.node_name, &b.node_id) {
-            (Some(name), Some(id)) => format!("on \"{name}\" (nodeId {id}) in {}", b.page),
-            (None, Some(id)) => format!("on a deleted layer ({id}) in {}", b.page),
-            _ => format!("on the canvas in {}", b.page),
-        };
-        s.push_str(&format!(
-            "\n\n{}. {place}; commentThreadId {}",
-            i + 1,
-            b.thread_id
-        ));
-        if b.older {
-            s.push_str("\n   (older replies not shown)");
-        }
-        for e in &b.earlier {
-            s.push_str(&format!("\n   {e}"));
-        }
-        s.push_str(&format!("\n   {}: {}", b.author, b.text));
-        if !b.attachments.is_empty() {
-            s.push_str(&format!(
-                "\n   Attached: {} (get_comment_thread shows them)",
-                b.attachments.join(", ")
-            ));
-        }
-    }
-    s
-}
-
-/// For apps that send ids only: point at each thread to read.
-fn ids_only(m: &Mention) -> String {
-    if m.also.is_empty() {
-        return "The person in Sharpener sent you a Sharpener comment.".into();
-    }
-    let mut s = format!(
-        "The person in Sharpener sent you {} comments together. Work through each one: read it \
-         with get_comment_thread, make the change, then reply in its thread.",
-        m.also.len() + 1
-    );
-    let all = std::iter::once((&m.thread_id, &m.message_id))
-        .chain(m.also.iter().map(|r| (&r.thread_id, &r.message_id)));
-    for (i, (t, msg)) in all.enumerate() {
-        s.push_str(&format!(
-            "\n{}. commentThreadId {t}, messageId {msg}",
-            i + 1
-        ));
-    }
-    s
-}
-
-/// Channel metadata. Claude Code accepts only string values, so a batch adds a count rather
-/// than its list (the list is in the content).
-fn meta(m: &Mention) -> serde_json::Value {
-    let mut v = json!({ "commentThreadId": m.thread_id, "messageId": m.message_id });
-    if let Some(f) = &m.file_id {
-        v["fileId"] = json!(f);
-    }
-    if !m.also.is_empty() {
-        v["count"] = json!((m.also.len() + 1).to_string());
-    }
-    v
 }
 
 fn bridge_client_config() -> ClientConfig {
@@ -172,17 +86,14 @@ fn bridge_client_config() -> ClientConfig {
     config
 }
 
-// Establish the cursor before the Claude stdio handshake completes.
-async fn initial_cursor(url: &str) -> Option<String> {
+// Establish the cursor before the stdio handshake completes.
+async fn initial_cursor(url: &str, agent_name: &str, timeout: Duration) -> Option<String> {
     let connect = async {
         let transport = StreamableHttpClientTransport::from_uri(url.to_owned());
         let client = bridge_client_config().serve(transport).await.ok()?;
-        Some(next_batch(&client, None, "Claude Code").await.ok()?.cursor)
+        Some(next_batch(&client, None, agent_name).await.ok()?.cursor)
     };
-    tokio::time::timeout(Duration::from_secs(2), connect)
-        .await
-        .ok()
-        .flatten()
+    tokio::time::timeout(timeout, connect).await.ok().flatten()
 }
 
 /// An open app's MCP endpoint and the cursor to start listening from.
@@ -212,9 +123,8 @@ pub async fn watch(sink: std::sync::Arc<Destination>, initial: Vec<Start>) {
     }
 }
 
-/// The starting cursor of every open app, so nothing sent while Claude Code connects is
-/// missed.
-pub async fn initial_cursors() -> Vec<Start> {
+/// The starting cursor of every open app, so nothing sent while the client connects is missed.
+pub async fn initial_cursors(agent_name: &str, timeout: Duration) -> Vec<Start> {
     let ports = tokio::task::spawn_blocking(sharpener::mcp::registry::targets)
         .await
         .unwrap_or_default();
@@ -222,7 +132,7 @@ pub async fn initial_cursors() -> Vec<Start> {
     for port in ports {
         if sharpener::mcp::registry::answers(port) {
             let url = sharpener::mcp::url(port);
-            let cursor = initial_cursor(&url).await;
+            let cursor = initial_cursor(&url, agent_name, timeout).await;
             v.push((url, cursor));
         }
     }
@@ -248,6 +158,7 @@ pub async fn listen(url: String, sink: std::sync::Arc<Destination>, mut cursor: 
                 }
                 cursor = Some(batch.cursor);
             }
+            let _ = client.cancel().await;
             Ok::<(), Error>(())
         }
         .await;
@@ -327,7 +238,7 @@ mod tests {
                 second,
             ],
         };
-        let s = content(&m);
+        let s = format_mention_content(&m);
         for line in [
             "2 Sharpener comments for you",
             "resolve: true",
@@ -345,7 +256,7 @@ mod tests {
             briefs: vec![],
             ..m
         };
-        assert!(content(&bare).contains("1. commentThreadId t1, messageId t1-m"));
+        assert!(format_mention_content(&bare).contains("1. commentThreadId t1, messageId t1-m"));
     }
 
     fn mention(also: usize) -> Mention {
@@ -366,7 +277,7 @@ mod tests {
 
     #[test]
     fn a_single_comment_does_not_claim_a_mention() {
-        let s = content(&mention(0));
+        let s = format_mention_content(&mention(0));
         assert!(!s.contains("mentioned"), "{s}");
         assert!(s.contains("Sharpener comment"), "{s}");
     }

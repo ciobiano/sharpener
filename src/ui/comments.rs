@@ -1846,8 +1846,8 @@ fn connect_mcp_modal(ctx: &egui::Context, ed: &mut Editor, st: &mut CommentsUi, 
         format!("{{\n  \"mcpServers\": {{\n    \"sharpener\": {{ \"url\": \"{url}\" }}\n  }}\n}}");
     let stdio_json =
         "{\n  \"mcpServers\": {\n    \"sharpener\": { \"command\": \"sharpener-mcp\" }\n  }\n}";
+    let override_cmd = "SHARPENER_AGENT_NAME=\"My Agent\" sharpener-mcp";
     let deliver_cmd = "sharpener-mcp --deliver-mentions MyAgent -- <command>";
-    let claude_cmd = "sharpener-mcp --claude-channel";
     let entries = ed.comments.connected_agent_entries();
 
     egui::Area::new(Id::new("connect-mcp-modal"))
@@ -1895,7 +1895,7 @@ fn connect_mcp_modal(ctx: &egui::Context, ed: &mut Editor, st: &mut CommentsUi, 
                     );
                     if entries.is_empty() {
                         ui.label(
-                            RichText::new("No agents connected yet. Connect Claude Code, Codex, Gemini, Cursor, Antigravity, DeepSeek, or any MCP client below.")
+                            RichText::new("No agents connected yet. Sharpener detects the harness or model name and pushes new comments to stateful HTTP and stdio MCP clients.")
                                 .size(theme::SECONDARY)
                                 .color(p.secondary),
                         );
@@ -1931,21 +1931,20 @@ fn connect_mcp_modal(ctx: &egui::Context, ed: &mut Editor, st: &mut CommentsUi, 
                             .font(theme::semibold(theme::BODY))
                             .color(p.text),
                     );
+                    ui.label(
+                        RichText::new("Both HTTP and stdio MCP clients receive live comment push and automatic harness/model naming.")
+                            .size(theme::SECONDARY)
+                            .color(p.secondary),
+                    );
                     snippet_box(ui, ed, "HTTP MCP endpoint", &url, "Copy URL");
                     snippet_box(ui, ed, "HTTP MCP config", &http_json, "Copy JSON");
-                    snippet_box(ui, ed, "Stdio bridge config", stdio_json, "Copy JSON");
+                    snippet_box(ui, ed, "Stdio bridge config (auto-detect + live push)", stdio_json, "Copy JSON");
+                    snippet_box(ui, ed, "Override detected name (optional)", override_cmd, "Copy");
                     snippet_box(
                         ui,
                         ed,
-                        "Live comment push (any agent or CLI)",
+                        "External command push (optional)",
                         deliver_cmd,
-                        "Copy",
-                    );
-                    snippet_box(
-                        ui,
-                        ed,
-                        "Claude Code channel push",
-                        claude_cmd,
                         "Copy",
                     );
                 });

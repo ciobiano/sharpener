@@ -1217,7 +1217,12 @@ async fn bridge_finds_open_apps_without_a_port() {
     .spawn()
     .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while running.mentions.connected_agents().is_empty() {
+        while !running
+            .mentions
+            .connected_agents()
+            .iter()
+            .any(|a| a.name == "Codex")
+        {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })

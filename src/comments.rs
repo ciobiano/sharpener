@@ -75,42 +75,19 @@ impl Author {
     }
 
     /// The author for an MCP client, e.g. `claude-code` becomes "Claude Code" with id
-    /// `agent:claude-code`. Without a client name the agent is just "Agent".
+    /// `agent:claude-code`. Without a specific client name the agent is just "Agent".
     pub fn agent(client: Option<&str>) -> Author {
-        let client = client.map(str::trim).filter(|c| !c.is_empty());
-        let Some(c) = client else {
+        let name = client.and_then(crate::mcp::identity::canonical_agent_name);
+        let Some(name) = name else {
             return Author {
                 id: "agent:unknown".into(),
                 name: "Agent".into(),
                 kind: AuthorKind::Agent,
             };
         };
-        let slug: String = c
-            .chars()
-            .map(|ch| {
-                if ch.is_alphanumeric() {
-                    ch.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        let name = if c.contains(' ') || c.chars().any(|ch| ch.is_uppercase()) {
-            c.to_string()
-        } else {
-            c.split(['-', '_'])
-                .filter(|w| !w.is_empty())
-                .map(|w| {
-                    let mut cs = w.chars();
-                    cs.next()
-                        .map(|f| f.to_uppercase().chain(cs).collect::<String>())
-                        .unwrap_or_default()
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
+        let slug = crate::mcp::identity::agent_slug(&name);
         Author {
-            id: format!("agent:{}", slug.trim_matches('-')),
+            id: format!("agent:{slug}"),
             name,
             kind: AuthorKind::Agent,
         }
