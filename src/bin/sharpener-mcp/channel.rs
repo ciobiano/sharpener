@@ -163,11 +163,20 @@ fn meta(m: &Mention) -> serde_json::Value {
     v
 }
 
+fn bridge_client_config() -> ClientConfig {
+    let mut config = ClientConfig::default();
+    config.client_info = rmcp::model::Implementation::new(
+        sharpener::mcp::mentions::MENTION_BRIDGE_CLIENT,
+        env!("CARGO_PKG_VERSION"),
+    );
+    config
+}
+
 // Establish the cursor before the Claude stdio handshake completes.
 async fn initial_cursor(url: &str) -> Option<String> {
     let connect = async {
         let transport = StreamableHttpClientTransport::from_uri(url.to_owned());
-        let client = ClientConfig::default().serve(transport).await.ok()?;
+        let client = bridge_client_config().serve(transport).await.ok()?;
         Some(next_batch(&client, None, "Claude Code").await.ok()?.cursor)
     };
     tokio::time::timeout(Duration::from_secs(2), connect)
@@ -225,7 +234,7 @@ pub async fn listen(url: String, sink: std::sync::Arc<Destination>, mut cursor: 
     while sink.open() {
         let transport = StreamableHttpClientTransport::from_uri(url.clone());
         let result = async {
-            let client = ClientConfig::default().serve(transport).await?;
+            let client = bridge_client_config().serve(transport).await?;
             while sink.open() {
                 let batch = next_batch(&client, cursor.as_deref(), sink.name()).await?;
                 if cursor.is_none() || !last_error.is_empty() {

@@ -42,38 +42,45 @@ struct Bridge {
     /// Starting cursors per open app, when this bridge also delivers comments to Claude Code.
     channel_cursor: Option<tokio::sync::OnceCell<Vec<channel::Start>>>,
     listener_started: std::sync::Once,
-    client: Mutex<Option<Client>>,
+    client: std::sync::Arc<Mutex<Option<Client>>>,
+}
+
+async fn connect_slot(
+    slot: &Mutex<Option<Client>>,
+    client: Option<Implementation>,
+) -> Result<(), String> {
+    if slot.lock().await.is_some() {
+        return Ok(());
+    }
+    let ports = tokio::task::spawn_blocking(mcp::registry::targets)
+        .await
+        .unwrap_or_else(|_| vec![mcp::port()]);
+    let mut errors = Vec::new();
+    for port in ports {
+        let url = mcp::url(port);
+        let transport = StreamableHttpClientTransport::from_uri(url.clone());
+        let mut config = ClientConfig::default();
+        if let Some(c) = &client {
+            config.client_info = c.clone();
+        }
+        match config.serve(transport).await {
+            Ok(c) => {
+                let mut guard = slot.lock().await;
+                if guard.is_none() {
+                    *guard = Some(c);
+                } else {
+                    drop(guard);
+                    let _ = c.cancel().await;
+                }
+                return Ok(());
+            }
+            Err(e) => errors.push(format!("{url}: {e}")),
+        }
+    }
+    Err(format!("cannot reach Sharpener ({})", errors.join("; ")))
 }
 
 impl Bridge {
-    /// Connect as `client`, the stdio client's identity, so the app knows which agent is
-    /// calling (it signs that agent's comments with its name).
-    ///
-    /// Tools go to the newest open Sharpener (a dev build you just started wins over the
-    /// installed app), or to `$SHARPENER_MCP_PORT` when it is set.
-    async fn connect(&self, client: Option<Implementation>) -> Result<(), String> {
-        let ports = tokio::task::spawn_blocking(mcp::registry::targets)
-            .await
-            .unwrap_or_else(|_| vec![mcp::port()]);
-        let mut errors = Vec::new();
-        for port in ports {
-            let url = mcp::url(port);
-            let transport = StreamableHttpClientTransport::from_uri(url.clone());
-            let mut config = ClientConfig::default();
-            if let Some(c) = &client {
-                config.client_info = c.clone();
-            }
-            match config.serve(transport).await {
-                Ok(c) => {
-                    *self.client.lock().await = Some(c);
-                    return Ok(());
-                }
-                Err(e) => errors.push(format!("{url}: {e}")),
-            }
-        }
-        Err(format!("cannot reach Sharpener ({})", errors.join("; ")))
-    }
-
     async fn forward(
         &self,
         params: CallToolRequestParams,
@@ -81,9 +88,7 @@ impl Bridge {
     ) -> Result<CallToolResult, String> {
         // One retry with a fresh connection covers an app restart between calls.
         for attempt in 0..2 {
-            if self.client.lock().await.is_none() {
-                self.connect(client.clone()).await?;
-            }
+            connect_slot(&self.client, client.clone()).await?;
             let res = {
                 let guard = self.client.lock().await;
                 guard.as_ref().unwrap().call_tool(params.clone()).await
@@ -140,6 +145,13 @@ impl ServerHandler for Bridge {
     }
 
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
+        let slot = self.client.clone();
+        let info = context.peer.peer_info().map(|p| p.client_info.clone());
+        tokio::spawn(async move {
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(2), connect_slot(&slot, info))
+                    .await;
+        });
         if let Some(cursor) = &self.channel_cursor {
             self.listener_started.call_once(|| {
                 tokio::spawn(channel::watch(
@@ -236,7 +248,7 @@ fn main() -> std::process::ExitCode {
                 .any(|a| a == "--claude-channel")
                 .then(Default::default),
             listener_started: Default::default(),
-            client: Mutex::new(None),
+            client: std::sync::Arc::new(Mutex::new(None)),
         };
         let service = bridge
             .serve(rmcp::transport::stdio())

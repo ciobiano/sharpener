@@ -16,8 +16,23 @@ use rmcp::transport::streamable_http_server::{
 };
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
+
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
+struct SessionGuard {
+    id: u64,
+    initialized: AtomicBool,
+    mentions: super::mentions::Mentions,
+}
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        self.mentions.unregister_session(self.id);
+    }
+}
 
 /// Hands a call to the editor thread. Returns false when the app is gone.
 pub type Dispatch = Arc<dyn Fn(Call) -> bool + Send + Sync>;
@@ -73,13 +88,36 @@ fn client_name(context: &RequestContext<RoleServer>) -> Option<String> {
 pub struct SketchServer {
     dispatch: Dispatch,
     mentions: super::mentions::Mentions,
+    session: Arc<SessionGuard>,
 }
 
 impl SketchServer {
     pub fn new(dispatch: Dispatch) -> SketchServer {
+        let mentions = super::mentions::Mentions::default();
+        let session = Arc::new(SessionGuard {
+            id: NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed),
+            initialized: AtomicBool::new(false),
+            mentions: mentions.clone(),
+        });
         SketchServer {
             dispatch,
-            mentions: Default::default(),
+            mentions,
+            session,
+        }
+    }
+
+    fn record_client(&self, raw_name: Option<&str>, stateful: bool) {
+        if raw_name.is_some_and(|n| {
+            n.trim()
+                .eq_ignore_ascii_case(super::mentions::MENTION_BRIDGE_CLIENT)
+        }) {
+            return;
+        }
+        let author = crate::comments::Author::agent(raw_name);
+        if stateful {
+            self.mentions.register_session(self.session.id, author);
+        } else {
+            self.mentions.touch_mcp_client(author);
         }
     }
 }
@@ -89,6 +127,32 @@ use super::mentions::valid_listener_name;
 impl ServerHandler for SketchServer {
     fn get_info(&self) -> ServerConfig {
         info()
+    }
+
+    async fn initialize(
+        &self,
+        request: rmcp::model::InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        self.session.initialized.store(true, Ordering::Release);
+        let name = request
+            .client_info
+            .title
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or(&request.client_info.name);
+        self.record_client(Some(name), true);
+        self.negotiate_initialize(&request)
+    }
+
+    async fn ping(&self, context: RequestContext<RoleServer>) -> Result<(), ErrorData> {
+        let cname = client_name(&context);
+        let stateful = self.session.initialized.load(Ordering::Acquire);
+        if stateful || cname.is_some() {
+            self.record_client(cname.as_deref(), stateful);
+        }
+        Ok(())
     }
 
     async fn on_custom_request(
@@ -103,6 +167,7 @@ impl ServerHandler for SketchServer {
                 None,
             ));
         }
+        self.mentions.unregister_session(self.session.id);
         let cursor = request
             .params
             .as_ref()
@@ -126,8 +191,14 @@ impl ServerHandler for SketchServer {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        let cname = client_name(&context);
+        if self.session.initialized.load(Ordering::Acquire) {
+            self.record_client(cname.as_deref(), true);
+        } else if cname.is_some() {
+            self.record_client(cname.as_deref(), false);
+        }
         Ok(ListToolsResult::with_all_items(tool_list()))
     }
 
@@ -136,11 +207,17 @@ impl ServerHandler for SketchServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let cname = client_name(&context);
+        if self.session.initialized.load(Ordering::Acquire) {
+            self.record_client(cname.as_deref(), true);
+        } else if cname.is_some() {
+            self.record_client(cname.as_deref(), false);
+        }
         let (reply, rx) = tokio::sync::oneshot::channel();
         let call = Call {
             name: request.name.to_string(),
             args: serde_json::Value::Object(request.arguments.unwrap_or_default()),
-            client: client_name(&context),
+            client: cname,
             reply,
         };
         let r = if !(self.dispatch)(call) {
@@ -195,9 +272,15 @@ fn router_with_mentions(
     let service: StreamableHttpService<SketchServer, LocalSessionManager> =
         StreamableHttpService::new(
             move || {
+                let session = Arc::new(SessionGuard {
+                    id: NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed),
+                    initialized: AtomicBool::new(false),
+                    mentions: mentions.clone(),
+                });
                 Ok(SketchServer {
                     dispatch: dispatch.clone(),
                     mentions: mentions.clone(),
+                    session,
                 })
             },
             Default::default(),

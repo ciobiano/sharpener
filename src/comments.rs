@@ -331,6 +331,13 @@ impl Draft {
     }
 }
 
+/// How an agent is currently connected to Sharpener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentConnection {
+    Push,
+    Mcp,
+}
+
 /// A project's comment threads and the people and agents who wrote them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Comments {
@@ -340,6 +347,8 @@ pub struct Comments {
     pub authors: Vec<Author>,
     #[serde(skip)]
     pub connected_agents: Vec<Author>,
+    #[serde(skip)]
+    pub mcp_agents: Vec<Author>,
 }
 
 impl Comments {
@@ -471,10 +480,60 @@ impl Comments {
             .ok_or_else(|| format!("comment thread `{id}` not found"))
     }
 
+    pub fn connected_agent_entries(&self) -> Vec<(Author, AgentConnection)> {
+        let mut out: Vec<(Author, AgentConnection)> = self
+            .connected_agents
+            .iter()
+            .cloned()
+            .map(|a| (a, AgentConnection::Push))
+            .collect();
+        for m in &self.mcp_agents {
+            if !out
+                .iter()
+                .any(|(a, _)| a.id == m.id || same_agent(&a.id, &m.id))
+            {
+                out.push((m.clone(), AgentConnection::Mcp));
+            }
+        }
+        out
+    }
+
+    pub fn has_any_connected_agent(&self) -> bool {
+        !self.connected_agents.is_empty() || !self.mcp_agents.is_empty()
+    }
+
+    pub fn connection_of(&self, id: &str) -> Option<AgentConnection> {
+        if id == ANY_AGENT {
+            return if !self.connected_agents.is_empty() {
+                Some(AgentConnection::Push)
+            } else if !self.mcp_agents.is_empty() {
+                Some(AgentConnection::Mcp)
+            } else {
+                None
+            };
+        }
+        if self
+            .connected_agents
+            .iter()
+            .any(|a| a.id == id || same_agent(&a.id, id))
+        {
+            Some(AgentConnection::Push)
+        } else if self
+            .mcp_agents
+            .iter()
+            .any(|a| a.id == id || same_agent(&a.id, id))
+        {
+            Some(AgentConnection::Mcp)
+        } else {
+            None
+        }
+    }
+
     pub fn author(&self, id: &str) -> Option<&Author> {
         self.authors
             .iter()
             .chain(&self.connected_agents)
+            .chain(&self.mcp_agents)
             .find(|a| a.id == id)
     }
 
@@ -493,22 +552,37 @@ impl Comments {
         }
     }
 
-    /// Authors who can be @mentioned, `me` first and [`ANY_AGENT`] last.
+    /// Authors for parsing `@mentions`: `@agent` first, live connected agents next,
+    /// historical authors and `me`, with `Claude Code` kept at the end for compatibility.
     pub fn mentionable(&self, me: &Author) -> Vec<Author> {
-        let mut v = vec![me.clone()];
-        for a in self.authors.iter().chain(&self.connected_agents) {
+        let mut v = self.autocomplete_mentionable(me);
+        if !v.iter().any(|a| a.id == CLAUDE_CODE) {
+            v.push(Author::agent(Some("claude-code")));
+        }
+        v
+    }
+
+    /// Authors offered in `@mention` autocomplete: `@agent` first, live connected push and
+    /// MCP agents, historical authors, and `me`. Disconnected `Claude Code` is omitted.
+    pub fn autocomplete_mentionable(&self, me: &Author) -> Vec<Author> {
+        let mut v = vec![Author {
+            id: ANY_AGENT.into(),
+            name: ANY_AGENT.into(),
+            kind: AuthorKind::Agent,
+        }];
+        for (a, _) in self.connected_agent_entries() {
+            if !v.iter().any(|other| other.id == a.id) {
+                v.push(a);
+            }
+        }
+        for a in &self.authors {
             if !v.iter().any(|other| other.id == a.id) {
                 v.push(a.clone());
             }
         }
-        if !v.iter().any(|a| a.id == CLAUDE_CODE) {
-            v.push(Author::agent(Some("claude-code")));
+        if !v.iter().any(|other| other.id == me.id) {
+            v.push(me.clone());
         }
-        v.push(Author {
-            id: ANY_AGENT.into(),
-            name: ANY_AGENT.into(),
-            kind: AuthorKind::Agent,
-        });
         v
     }
 
@@ -1094,5 +1168,47 @@ mod tests {
         assert_eq!(iso(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso(1_795_084_712_000), "2026-11-19T10:38:32Z");
         assert_eq!(ago(0, 90_000), "1m");
+    }
+
+    #[test]
+    fn agent_mention_is_first_and_entries_deduplicate_by_same_agent() {
+        let me = Author::person("user:raph", "Raph");
+        let mut c = Comments::default();
+        c.authors.push(Author::person("user:ann", "Ann"));
+        c.connected_agents.push(Author::agent(Some("Codex")));
+        c.mcp_agents.push(Author::agent(Some("codex-mcp-client")));
+        c.mcp_agents.push(Author::agent(Some("Antigravity")));
+
+        let entries = c.connected_agent_entries();
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        assert_eq!(
+            entries[0],
+            (Author::agent(Some("Codex")), AgentConnection::Push)
+        );
+        assert_eq!(
+            entries[1],
+            (Author::agent(Some("Antigravity")), AgentConnection::Mcp)
+        );
+        assert_eq!(
+            c.connection_of("agent:codex-mcp-client"),
+            Some(AgentConnection::Push)
+        );
+        assert_eq!(
+            c.connection_of("agent:antigravity"),
+            Some(AgentConnection::Mcp)
+        );
+        assert_eq!(c.connection_of(ANY_AGENT), Some(AgentConnection::Push));
+
+        let auto = c.autocomplete_mentionable(&me);
+        assert_eq!(auto[0].id, ANY_AGENT);
+        assert_eq!(auto[1].id, "agent:codex");
+        assert_eq!(auto[2].id, "agent:antigravity");
+        assert_eq!(auto[3].id, "user:ann");
+        assert_eq!(auto[4].id, "user:raph");
+        assert!(!auto.iter().any(|a| a.id == CLAUDE_CODE));
+
+        let parsed = c.mentionable(&me);
+        assert_eq!(parsed[0].id, ANY_AGENT);
+        assert!(parsed.iter().any(|a| a.id == CLAUDE_CODE));
     }
 }

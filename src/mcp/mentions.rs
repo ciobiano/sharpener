@@ -9,6 +9,8 @@ use std::{
 use tokio::sync::watch;
 
 pub const WAIT_METHOD: &str = "sketch/waitForCommentMention";
+pub const MENTION_BRIDGE_CLIENT: &str = "sharpener-mention-bridge";
+const MCP_CLIENT_TTL: Duration = Duration::from_secs(600);
 
 pub fn valid_listener_name(s: &str) -> bool {
     s.trim() == s
@@ -83,6 +85,8 @@ struct Recent {
     initial_cursor: String,
     events: VecDeque<Mention>,
     listeners: BTreeMap<String, (Author, Instant)>,
+    sessions: BTreeMap<u64, Author>,
+    recent_clients: BTreeMap<String, (Author, Instant)>,
 }
 
 impl Recent {
@@ -131,6 +135,8 @@ impl Default for Mentions {
                 initial_cursor: crate::project::new_id(),
                 events: VecDeque::new(),
                 listeners: BTreeMap::new(),
+                sessions: BTreeMap::new(),
+                recent_clients: BTreeMap::new(),
             })
             .0,
         )
@@ -156,6 +162,53 @@ impl Mentions {
             .filter(|(_, until)| *until > now)
             .map(|(a, _)| a.clone())
             .collect()
+    }
+
+    pub fn register_session(&self, session_id: u64, author: Author) {
+        if author.id == "agent:sharpener-mention-bridge" {
+            return;
+        }
+        self.0.send_if_modified(|r| {
+            r.sessions.insert(session_id, author);
+            false
+        });
+    }
+
+    pub fn unregister_session(&self, session_id: u64) {
+        self.0.send_if_modified(|r| {
+            r.sessions.remove(&session_id);
+            false
+        });
+    }
+
+    pub fn touch_mcp_client(&self, author: Author) {
+        if author.id == "agent:sharpener-mention-bridge" {
+            return;
+        }
+        let now = Instant::now();
+        self.0.send_if_modified(|r| {
+            r.recent_clients.retain(|_, (_, until)| *until > now);
+            r.recent_clients
+                .insert(author.id.clone(), (author, now + MCP_CLIENT_TTL));
+            false
+        });
+    }
+
+    pub fn mcp_agents(&self) -> Vec<Author> {
+        let now = Instant::now();
+        let mut by_id: BTreeMap<String, Author> = BTreeMap::new();
+        let r = self.0.borrow();
+        for a in r.sessions.values() {
+            by_id.entry(a.id.clone()).or_insert_with(|| a.clone());
+        }
+        for (id, (a, until)) in &r.recent_clients {
+            if *until > now {
+                by_id.entry(id.clone()).or_insert_with(|| a.clone());
+            }
+        }
+        let mut out: Vec<Author> = by_id.into_values().collect();
+        out.sort_by_key(|a| a.name.to_lowercase());
+        out
     }
 
     pub(super) async fn wait(&self, cursor: Option<&str>, agent: Author) -> Batch {
