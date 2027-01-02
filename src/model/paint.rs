@@ -215,17 +215,9 @@ impl BlendMode {
             BlendMode::Luminosity => "Luminosity",
         }
     }
-    /// Modes the GPU canvas composites exactly with fixed-function blending. The others are
-    /// drawn as Normal on the canvas and exported exactly to SVG.
+    /// All 16 CSS blend modes render via the W3C shader on the GPU canvas and export to SVG.
     pub fn gpu_exact(self) -> bool {
-        matches!(
-            self,
-            BlendMode::Normal
-                | BlendMode::Multiply
-                | BlendMode::Screen
-                | BlendMode::Darken
-                | BlendMode::Lighten
-        )
+        true
     }
 }
 

@@ -200,10 +200,14 @@ impl SceneCache {
         if !n.visible {
             return;
         }
-        // A layer with visible filters renders as a scope: markers around its items.
+        // A layer with filters, non-normal blend mode, or group/container opacity renders into
+        // an offscreen scope so compositing matches CSS.
         let layer = super::filters::visible(&n.style.filters);
         let backdrop = super::filters::visible(&n.style.backdrop_filters);
-        if layer.is_empty() && backdrop.is_empty() {
+        let has_blend = n.style.blend != BlendMode::Normal;
+        let has_group_opacity = !n.children.is_empty() && n.style.opacity < 1.0;
+        let isolates = !layer.is_empty() || has_blend || has_group_opacity;
+        if !isolates && backdrop.is_empty() {
             self.walk_node(
                 doc,
                 id,
@@ -227,16 +231,26 @@ impl SceneCache {
         };
         let mask_bounds = super::filters::mesh_bounds(&mask);
         let reach = super::filters::reach(&n.style.filters);
-        let has_filter = !layer.is_empty();
+        let scope_opacity = if isolates {
+            parent_opacity * n.style.opacity
+        } else {
+            1.0
+        };
+        let scope_blend = if isolates {
+            n.style.blend
+        } else {
+            BlendMode::Normal
+        };
         let scope = |bounds: Option<Rect>| super::filters::Scope {
             mask: mask.clone(),
             mask_bounds,
+            clip_mask: None,
+            copy_backdrop: false,
             filters: layer.clone(),
             backdrop: backdrop.clone(),
-            blend: n.style.blend,
+            blend: scope_blend,
             clip,
-            // A layer with a `filter` composites at its own opacity; otherwise it stays baked.
-            opacity: if has_filter { n.style.opacity } else { 1.0 },
+            opacity: scope_opacity,
             bounds,
         };
         out.push(Item {
@@ -246,23 +260,24 @@ impl SceneCache {
             blend: BlendMode::Normal,
             scope: ItemScope::Begin(Arc::new(scope(None))),
         });
+        let child_parent_opacity = if isolates { 1.0 } else { parent_opacity };
         self.walk_node(
             doc,
             id,
             origin,
             clip,
-            parent_opacity,
+            child_parent_opacity,
             bucket,
             tess,
             cull,
             out,
-            true,
+            isolates,
         );
         if out.len() == begin + 1 {
             // Nothing visible inside: drop the empty scope.
             out.pop();
         } else {
-            if has_filter {
+            if isolates {
                 let bounds = content_bounds(&out[begin + 1..]).map(|b| b.inflate(reach));
                 out[begin].scope = ItemScope::Begin(Arc::new(scope(bounds)));
             }
@@ -288,12 +303,12 @@ impl SceneCache {
         tess: &mut Tess,
         cull: Option<Rect>,
         out: &mut Vec<Item>,
-        scoped: bool,
+        scoped_isolated: bool,
     ) {
         let Some(n) = doc.get(id) else { return };
         let wr = n.rect.translate(origin);
-        // A layer with a `filter` leaves its own opacity to the composite (see `Scope`).
-        let own = if scoped && !super::filters::visible(&n.style.filters).is_empty() {
+        // An isolated scope applies the node's own opacity and blend when compositing.
+        let own = if scoped_isolated {
             1.0
         } else {
             n.style.opacity
@@ -349,7 +364,7 @@ impl SceneCache {
                     pieces: e.pieces.clone(),
                     clip,
                     // A scoped layer blends as a whole when its scope composites.
-                    blend: if scoped {
+                    blend: if scoped_isolated {
                         BlendMode::Normal
                     } else {
                         n.style.blend
@@ -378,16 +393,53 @@ impl SceneCache {
         {
             return;
         }
+        let rounded_clip = matches!(n.kind, NodeKind::Frame { clip: true })
+            && n.style.corner_radii().iter().any(|&r| r > 0.0);
+        let child_begin = out.len();
+        if rounded_clip {
+            let clip_mask = backdrop_mask(tess, n, wr);
+            out.push(Item {
+                id,
+                pieces: Arc::new(Vec::new()),
+                clip: child_clip,
+                blend: BlendMode::Normal,
+                scope: ItemScope::Begin(Arc::new(super::filters::Scope {
+                    filters: Vec::new(),
+                    backdrop: Vec::new(),
+                    mask: Default::default(),
+                    clip_mask: Some(clip_mask),
+                    copy_backdrop: true,
+                    blend: BlendMode::Normal,
+                    clip: child_clip,
+                    opacity: 1.0,
+                    bounds: child_clip,
+                    mask_bounds: None,
+                })),
+            });
+        }
         let o = wr.min();
         for c in &n.children {
             self.walk(doc, *c, o, child_clip, opacity, bucket, tess, cull, out);
+        }
+        if rounded_clip {
+            if out.len() == child_begin + 1 {
+                out.pop();
+            } else {
+                out.push(Item {
+                    id,
+                    pieces: Arc::new(Vec::new()),
+                    clip: child_clip,
+                    blend: BlendMode::Normal,
+                    scope: ItemScope::End,
+                });
+            }
         }
         if let Some(pieces) = over {
             out.push(Item {
                 id,
                 pieces,
                 clip,
-                blend: if scoped {
+                blend: if scoped_isolated {
                     BlendMode::Normal
                 } else {
                     n.style.blend

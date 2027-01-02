@@ -751,12 +751,19 @@ impl Writer<'_> {
         let wr = doc.world_rect(id).unwrap();
         let ind = "  ".repeat(depth + 1);
         let op = opacity * nd.style.opacity;
+        let has_group_opacity = !nd.children.is_empty() && op < 0.999;
+        let group_op = if has_group_opacity {
+            format!(" opacity=\"{}\"", n(op))
+        } else {
+            String::new()
+        };
+        let inner_op = if has_group_opacity { 1.0 } else { op };
         let blend = if nd.style.blend != BlendMode::Normal {
             format!(" style=\"mix-blend-mode:{}\"", nd.style.blend.css())
         } else {
             String::new()
         };
-        let filter = self.node_filter(id, nd, wr, op);
+        let filter = self.node_filter(id, nd, wr, inner_op);
         let label = esc(&nd.name);
         let aria = match &nd.kind {
             NodeKind::Text { text, .. } => format!(" aria-label=\"{}\"", esc(text)),
@@ -764,12 +771,12 @@ impl Writer<'_> {
         };
         let _ = writeln!(
             self.out,
-            "{ind}<g id=\"n{}\" data-name=\"{label}\"{aria}{blend}{filter}{}>",
+            "{ind}<g id=\"n{}\" data-name=\"{label}\"{aria}{group_op}{blend}{filter}{}>",
             id.0,
             crate::mcp::css::svg_attrs(&nd.style.other_css)
         );
         let inner_ind = format!("{ind}  ");
-        self.text_stroke = draw::text_stroke(nd).map(|t| (t, t.color.to_f32(op)));
+        self.text_stroke = draw::text_stroke(nd).map(|t| (t, t.color.to_f32(inner_op)));
         if has_box_style(nd) {
             // Shadows, outline and per-side borders are written here, so the shared draw
             // ops get a copy of the node without them.
@@ -782,18 +789,18 @@ impl Writer<'_> {
             if !colored && plain.style.stroke_sides.take().is_some() {
                 plain.style.stroke = None;
             }
-            self.outer_shadows(nd, wr, op, &inner_ind);
-            let d = draw::node_draw_with(&plain, wr, op, false);
+            self.outer_shadows(nd, wr, inner_op, &inner_ind);
+            let d = draw::node_draw_with(&plain, wr, inner_op, false);
             let split = d.fills_end.min(d.ops.len());
             self.ops(&d.ops[..split], &inner_ind);
-            self.inner_shadows(nd, wr, op, &inner_ind);
+            self.inner_shadows(nd, wr, inner_op, &inner_ind);
             self.ops(&d.ops[split..], &inner_ind);
-            self.side_borders(nd, wr, op, &inner_ind);
+            self.side_borders(nd, wr, inner_op, &inner_ind);
             if !draw::outline_after_children(nd) {
-                self.outline_of(nd, wr, op, &inner_ind);
+                self.outline_of(nd, wr, inner_op, &inner_ind);
             }
         } else {
-            let d = draw::node_draw_with(nd, wr, op, false);
+            let d = draw::node_draw_with(nd, wr, inner_op, false);
             self.ops(&d.ops, &inner_ind);
         }
         self.text_stroke = None;
@@ -810,13 +817,13 @@ impl Writer<'_> {
                 let _ = writeln!(self.out, "{ind}  <g clip-path=\"url(#{cid})\">");
             }
             for c in &nd.children {
-                self.node(*c, op, depth + 2);
+                self.node(*c, inner_op, depth + 2);
             }
             if clip {
                 let _ = writeln!(self.out, "{ind}  </g>");
             }
             if draw::outline_after_children(nd) {
-                self.outline_of(nd, wr, op, &inner_ind);
+                self.outline_of(nd, wr, inner_op, &inner_ind);
             }
         }
         let _ = writeln!(self.out, "{ind}</g>");
