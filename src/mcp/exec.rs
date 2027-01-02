@@ -290,6 +290,11 @@ pub fn call_as(host: &mut dyn Host, name: &str, args: &Value, client: Option<&st
                 "set_comment_thread_status" => super::comments::set_status(ed, a.0),
                 "reply_to_comment_thread" => super::comments::reply(ed, a.0),
                 "set_comment_reaction" => super::comments::react(ed, a.0),
+                "get_prototype" => super::prototype::get_prototype(ed, a.0),
+                "set_prototype" => super::prototype::set_prototype(ed, a.0),
+                "set_prototype_interactions" => {
+                    super::prototype::set_prototype_interactions(ed, a.0)
+                }
                 "get_fill_image" => fill_image(ed, &a),
                 "find_nodes" => find_nodes(ed, &a),
                 "export" => export(host, &a),

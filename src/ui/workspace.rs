@@ -49,6 +49,7 @@ enum RightTab {
     #[default]
     Agent,
     Style,
+    Prototype,
 }
 
 /// What the inspector's Agent tab shows: agent conversations, or every comment thread with
@@ -102,6 +103,15 @@ impl WorkspaceUi {
     pub fn show_comments(&mut self) {
         self.right_tab = RightTab::Agent;
         self.agent_view = AgentView::Comments;
+        self.collapsed = false;
+    }
+
+    pub fn is_prototype_mode(&self) -> bool {
+        self.right_tab == RightTab::Prototype
+    }
+
+    pub fn show_prototype(&mut self) {
+        self.right_tab = RightTab::Prototype;
         self.collapsed = false;
     }
 
@@ -341,7 +351,10 @@ pub(super) fn panels(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> Rect {
 
     // A click on empty canvas brings up the page's styles. With the sidebars hidden it only
     // clears the selection, which hides the floating inspector.
-    if std::mem::take(&mut ed.page_clicked) && !st.workspace.collapsed {
+    if std::mem::take(&mut ed.page_clicked)
+        && !st.workspace.collapsed
+        && st.workspace.right_tab == RightTab::Agent
+    {
         st.workspace.right_tab = RightTab::Style;
     }
     // The inspector follows the navigator: they hide and come back together.
@@ -587,28 +600,37 @@ fn preview_start_frame(ed: &Editor) -> Option<crate::model::NodeId> {
     let selected = ed
         .selection
         .first()
-        .and_then(|&id| super::prototype::frame_for(&ed.doc, id));
+        .and_then(|&id| super::prototype::root_frame_for(&ed.doc, id));
     let designated = ed.doc.root.iter().copied().filter(|&id| {
         ed.doc
             .get(id)
             .and_then(|node| node.prototype.as_ref())
             .is_some_and(|flow| flow.flow_start)
     });
+    let authored = ed.doc.root.iter().copied().filter(|&id| {
+        ed.doc
+            .get(id)
+            .and_then(|node| node.prototype.as_ref())
+            .is_some_and(|flow| flow.has_interactions())
+    });
     designated
         .chain(selected)
+        .chain(authored)
         .chain(ed.doc.root.iter().copied())
         .find(|&id| super::prototype::Player::can_start(&ed.doc, id))
 }
 
 fn start_preview(ed: &mut Editor, st: &mut UiState, start: Option<crate::model::NodeId>) {
-    st.player = start.and_then(|id| super::prototype::Player::new(&ed.doc, id));
-    if st.player.is_some() {
+    if let Some(id) = start
+        && let Some(player) = super::prototype::Player::new(&ed.doc, id)
+    {
+        st.player = Some(player);
         st.preview = true;
         return;
     }
-    st.workspace.preview_tool = Some(ed.tool);
-    ed.run(Action::Tool(Tool::Hand));
-    st.preview = true;
+    st.player = None;
+    st.preview = false;
+    ed.status = "Add a frame to play a prototype".into();
 }
 
 fn sidebar(
@@ -763,16 +785,24 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
     let preview = preview_start_frame(ed);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        ui.scope(|ui| {
-            ui.set_max_width(112.0);
-            segments(
-                ui,
-                "inspector-tabs",
-                &mut tab,
-                &["Agent", "Style"],
-                st.reduced_motion,
-            );
-        });
+        let can_play = preview.is_some();
+        let play_btn = ui
+            .add_enabled_ui(can_play, |ui| {
+                ui.add(
+                    button_with_icon(ui, Icon::Play, RichText::new("Play"))
+                        .min_size(vec2(0.0, CONTROL_H)),
+                )
+            })
+            .inner;
+        let play_btn = if can_play {
+            play_btn.on_hover_text("Play prototype")
+        } else {
+            play_btn.on_disabled_hover_text("Add a frame to play a prototype")
+        };
+        if play_btn.clicked() {
+            start_preview(ed, st, preview);
+            ui.ctx().request_repaint();
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let share = ui.add(
                 button_with_icon(ui, Icon::Share, RichText::new("Export & Copy"))
@@ -795,18 +825,17 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                     ui.close();
                 }
             });
-            let label = if preview.is_some() {
-                "Play prototype"
-            } else {
-                "Preview canvas"
-            };
-            if icon_control(ui, Icon::Play, label, false, false, st.reduced_motion).clicked() {
-                start_preview(ed, st, preview);
-                ui.ctx().request_repaint();
-            }
         });
     });
-    st.workspace.right_tab = [RightTab::Agent, RightTab::Style][tab];
+    ui.add_space(theme::ROW_GAP);
+    segments(
+        ui,
+        "inspector-tabs",
+        &mut tab,
+        &["Agent", "Style", "Prototype"],
+        st.reduced_motion,
+    );
+    st.workspace.right_tab = [RightTab::Agent, RightTab::Style, RightTab::Prototype][tab];
     ui.add_space(theme::SECTION_GAP);
     horizontal_rule(ui);
     ui.add_space(theme::SECTION_GAP);
@@ -828,6 +857,7 @@ fn right_sidebar(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
             }
         }
         RightTab::Style => inspector::panel(ui, ed, st),
+        RightTab::Prototype => super::prototype::panel(ui, ed, st),
     }
 }
 

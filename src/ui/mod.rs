@@ -50,7 +50,7 @@ pub struct UiState {
     pub palette: palette::PaletteUi,
     pub preview: bool,
     pub player: Option<prototype::Player>,
-    pub prototype_state: usize,
+    pub prototype: prototype::PrototypeUi,
     pub light_canvas: bool,
     pub reduced_motion: bool,
     pub workspace: workspace::WorkspaceUi,
@@ -128,10 +128,7 @@ pub(crate) fn finish_rename(ui: &Ui, response: &egui::Response, escape: bool) ->
 
 /// Lay out the chrome and return the remaining canvas rectangle (logical px).
 pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
-    let playing = st.player.is_some();
-    if !playing {
-        workspace::window_bar(ui, ed, st);
-    }
+    workspace::window_bar(ui, ed, st);
     if let Some(hv) = &mut st.home {
         home::draw(
             ui,
@@ -177,21 +174,24 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) -> egui::Rect {
     }
     if st.preview {
         let canvas = ui.available_rect_before_wrap();
-        workspace::preview_controls(ui.ctx(), canvas, ed, st);
-        if st.preview {
-            if let Some(player) = &mut st.player {
-                player.interact(ui, canvas, st.reduced_motion);
+        if let Some(player) = &mut st.player {
+            if player.interact(ui, canvas, st.reduced_motion) {
+                return canvas;
             }
-            return canvas;
-        }
-        if playing {
-            workspace::window_bar(ui, ed, st);
+            st.player = None;
+            st.preview = false;
+        } else {
+            workspace::preview_controls(ui.ctx(), canvas, ed, st);
+            if st.preview {
+                return canvas;
+            }
         }
     }
     let canvas = workspace::panels(ui, ed, st);
     workspace::floating(ui.ctx(), ed, st, canvas);
     workspace::generate_prompt(ui.ctx(), ed, st, canvas);
     comments::canvas(ui.ctx(), ed, &mut st.comments, canvas);
+    prototype::canvas_overlay(ui.ctx(), ed, st, canvas);
     workspace::toolbar(ui.ctx(), ed, st, canvas);
     status(ui.ctx(), ed, canvas);
     palette::draw(ui.ctx(), ed, st, canvas);

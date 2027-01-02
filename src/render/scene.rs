@@ -940,7 +940,11 @@ pub(super) fn prototype_canvas(
             r.height() as f64,
         )
     };
-    let bg = canvas_colors(doc.background, light_canvas).0;
+    let bg = if light_canvas {
+        Color::rgb(0xe8, 0xe8, 0xec)
+    } else {
+        Color::rgb(0x16, 0x16, 0x18)
+    };
     cache.set_canvas(bg);
     let mut under = MeshBuilder::default();
     under.rect(rect(canvas), rgba(bg));
