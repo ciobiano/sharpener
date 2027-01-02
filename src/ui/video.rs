@@ -66,14 +66,13 @@ pub fn video_section(ui: &mut Ui, ed: &mut Editor, st: &mut UiState) {
                         false,
                         w2,
                     );
-                    egui::Popup::menu(&resp)
+                    super::dropdown::Dropdown::new(&resp)
                         .id(popup_id)
-                        .width(w2.max(120.0))
-                        .show(|ui| {
+                        .min_width(w2)
+                        .show(ui, |m| {
                             for (label, ms) in video::LENGTHS {
-                                if ui.selectable_label(cur_len == ms, label).clicked() {
+                                if m.option(cur_len == ms, label) {
                                     st.video.max_ms = ms;
-                                    ui.close();
                                 }
                             }
                         });

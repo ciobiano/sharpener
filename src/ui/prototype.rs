@@ -383,21 +383,19 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, selected: NodeId, state_inde
                 .map_or("Navigate to frame…", |node| node.name.as_str());
             let popup_id = ui.id().with("prototype-frame-target-popup");
             let resp = inspector::dropdown_button(ui, popup_id, selected_label, link.is_none(), w);
-            egui::Popup::menu(&resp)
+            super::dropdown::Dropdown::new(&resp)
                 .id(popup_id)
-                .width(w.max(140.0))
-                .show(|ui| {
-                    if ui.selectable_value(&mut link, None, "None").clicked() {
-                        ui.close();
+                .min_width(w)
+                .show(ui, |m| {
+                    if m.option(link.is_none(), "None") {
+                        link = None;
                     }
                     for &id in &ed.doc.root {
                         if id != frame
                             && let Some(node) = ed.doc.get(id).filter(|node| node.is_frame())
-                            && ui
-                                .selectable_value(&mut link, Some(id), &node.name)
-                                .clicked()
+                            && m.option(link == Some(id), &node.name)
                         {
-                            ui.close();
+                            link = Some(id);
                         }
                     }
                 });
@@ -482,16 +480,16 @@ fn pick_state(
         let label = states.get(*index).map_or("None", |s| s.name.as_str());
         let resp =
             inspector::dropdown_button(ui, popup_id, label, states.get(*index).is_none(), width);
-        egui::Popup::menu(&resp)
+        super::dropdown::Dropdown::new(&resp)
             .id(popup_id)
-            .width(width.max(120.0))
-            .show(|ui| {
-                if exclude.is_some() && ui.selectable_value(index, states.len(), "None").clicked() {
-                    ui.close();
+            .min_width(width)
+            .show(ui, |m| {
+                if exclude.is_some() && m.option(*index == states.len(), "None") {
+                    *index = states.len();
                 }
                 for (i, state) in states.iter().enumerate() {
-                    if exclude != Some(i) && ui.selectable_value(index, i, &state.name).clicked() {
-                        ui.close();
+                    if exclude != Some(i) && m.option(*index == i, &state.name) {
+                        *index = i;
                     }
                 }
             });

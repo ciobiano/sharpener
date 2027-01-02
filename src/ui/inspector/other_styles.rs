@@ -2,7 +2,7 @@
 //! (`Style::other_css`), shown as raw `property: value` text. Each row has a remove button that
 //! appears on hover. The section is hidden while the list is empty.
 
-use super::{FIELD_H, GAP, apply, section_header};
+use super::{FIELD_H, GAP, accordion_section, apply};
 use crate::editor::Editor;
 use crate::mcp::css::kebab;
 use crate::model::{Node, NodeId};
@@ -14,15 +14,29 @@ pub(super) fn section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node
         return;
     }
     super::separator(ui);
-    section_header(ui, "Other styles", |_| {});
-    for (i, (key, value)) in first.style.other_css.iter().enumerate() {
-        ui.push_id(("other-style", i), |ui| {
-            let remove = row(ui, &kebab(key), value);
-            if remove {
-                remove_declaration(ed, ids, key);
+    let summary = match first.style.other_css.len() {
+        1 => "1 rule".to_string(),
+        n => format!("{n} rules"),
+    };
+    accordion_section(
+        ui,
+        "selected-other-styles",
+        "Other styles",
+        true,
+        false,
+        Some(&summary),
+        |_| {},
+        |ui| {
+            for (i, (key, value)) in first.style.other_css.iter().enumerate() {
+                ui.push_id(("other-style", i), |ui| {
+                    let remove = row(ui, &kebab(key), value);
+                    if remove {
+                        remove_declaration(ed, ids, key);
+                    }
+                });
             }
-        });
-    }
+        },
+    );
 }
 
 /// One declaration. Returns true when its remove button was clicked.

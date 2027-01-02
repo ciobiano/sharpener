@@ -773,11 +773,13 @@ fn thread_view(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi, t: &Thread, ac
                     acts.push(Act::Close);
                 }
                 let more = theme::icon_button(ui, Icon::More, 22.0, false).on_hover_text("More");
-                egui::Popup::menu(&more).show(|ui| {
-                    if ui.button("Delete thread").clicked() {
-                        acts.push(Act::DeleteThread(t.id.clone()));
-                    }
-                });
+                super::dropdown::Dropdown::new(&more)
+                    .auto_width()
+                    .show(ui, |m| {
+                        if m.action("Delete thread") {
+                            acts.push(Act::DeleteThread(t.id.clone()));
+                        }
+                    });
                 ui.add_space(4.0);
                 let (label, next, tip) = if resolved {
                     ("Reopen", Status::Open, "Move back to open comments")
@@ -902,16 +904,18 @@ fn message(
                     ui.spacing_mut().item_spacing.x = 0.0;
                     if m.author == ed.me.id {
                         let more = small_icon(ui, Icon::More, "More");
-                        egui::Popup::menu(&more).show(|ui| {
-                            let label = if i == 0 {
-                                "Delete thread"
-                            } else {
-                                "Delete reply"
-                            };
-                            if ui.button(label).clicked() {
-                                acts.push(Act::DeleteMessage(t.id.clone(), m.id.clone()));
-                            }
-                        });
+                        super::dropdown::Dropdown::new(&more)
+                            .auto_width()
+                            .show(ui, |menu| {
+                                let label = if i == 0 {
+                                    "Delete thread"
+                                } else {
+                                    "Delete reply"
+                                };
+                                if menu.action(label) {
+                                    acts.push(Act::DeleteMessage(t.id.clone(), m.id.clone()));
+                                }
+                            });
                     }
                     reaction_picker(ui, t, &m.id, acts);
                 });
@@ -988,19 +992,23 @@ fn reaction_picker(ui: &mut Ui, t: &Thread, message: &str, acts: &mut Vec<Act>) 
     let color = if resp.hovered() { p.text } else { p.tertiary };
     paint_smiley(ui.painter(), r.shrink(4.0), color);
     let resp = resp.on_hover_text("Add reaction");
-    egui::Popup::menu(&resp).show(|ui| {
-        ui.horizontal(|ui| {
-            for e in REACTIONS {
-                if ui
-                    .add(egui::Button::new(RichText::new(e).size(18.0)).frame(false))
-                    .clicked()
-                {
-                    acts.push(Act::React(t.id.clone(), message.to_string(), e.to_string()));
-                    ui.close();
+    super::dropdown::Dropdown::new(&resp)
+        .auto_width()
+        .show_custom(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for e in REACTIONS {
+                    let btn = egui::Button::new(RichText::new(e).size(18.0))
+                        .frame(false)
+                        .corner_radius(theme::MENU_ITEM_RADIUS)
+                        .min_size(vec2(28.0, 28.0));
+                    if ui.add(btn).clicked() {
+                        acts.push(Act::React(t.id.clone(), message.to_string(), e.to_string()));
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
-    });
 }
 
 fn paint_smiley(p: &egui::Painter, r: Rect, color: Color32) {
@@ -1794,37 +1802,38 @@ pub(super) fn agent_panel(ui: &mut Ui, ed: &mut Editor, st: &mut CommentsUi) {
             ],
             super::workspace::disclosure_button(ui, RichText::new(label)).truncate(),
         );
-        egui::Popup::menu(&choose).show(|ui| {
-            if threads.is_empty() {
-                ui.label(RichText::new("No agent conversations yet").weak());
-            }
-            for (id, title, _) in &threads {
-                if ui
-                    .selectable_label(current.as_deref() == Some(id), title)
-                    .clicked()
-                {
-                    st.show(ed, id);
-                    st.docked = true;
-                    ui.close();
+        super::dropdown::Dropdown::new(&choose)
+            .min_width(choose.rect.width())
+            .show(ui, |m| {
+                if threads.is_empty() {
+                    m.empty("No agent conversations yet");
                 }
-            }
-        });
+                for (id, title, _) in &threads {
+                    if m.option(current.as_deref() == Some(id), title) {
+                        st.show(ed, id);
+                        st.docked = true;
+                    }
+                }
+            });
         let plus = theme::icon_button(ui, Icon::Plus, theme::CONTROL_HEIGHT, false)
             .on_hover_text("New agent conversation");
-        egui::Popup::menu(&plus).show(|ui| {
-            if ui.button("New conversation").clicked() {
-                start_conversation(ed, st, None);
-                ui.close();
-            }
-            for agent in &ed.comments.connected_agents {
-                if ui.button(&agent.name).clicked() {
-                    let name = agent.name.clone();
-                    start_conversation(ed, st, Some(&name));
-                    ui.close();
-                    break;
+        super::dropdown::Dropdown::new(&plus)
+            .auto_width()
+            .show(ui, |m| {
+                if m.action("New conversation") {
+                    start_conversation(ed, st, None);
                 }
-            }
-        });
+                if !ed.comments.connected_agents.is_empty() {
+                    m.separator();
+                    for agent in &ed.comments.connected_agents {
+                        if m.action(&agent.name) {
+                            let name = agent.name.clone();
+                            start_conversation(ed, st, Some(&name));
+                            break;
+                        }
+                    }
+                }
+            });
     });
     ui.add_space(theme::SECTION_GAP);
     if !st.docked {

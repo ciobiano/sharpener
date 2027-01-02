@@ -2,8 +2,8 @@
 //! drawn over the frame on the canvas. They are not part of the design and never export.
 
 use super::{
-    add_remove, apply, color_chip, combo, grid_row, num_field, row_main_w, section_header_add,
-    split_cols, visibility,
+    accordion_header, add_remove, animated_body, apply, color_chip, combo, grid_row, num_field,
+    row_main_w, split_cols, visibility,
 };
 use crate::editor::Editor;
 use crate::model::{Guide, GuideAlign, GuideKind, Node, NodeId};
@@ -24,19 +24,41 @@ const ALIGNS: [(GuideAlign, &str); 4] = [
 ];
 
 pub(super) fn section(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], first: &Node) {
+    let id = ui.id().with(("inspector-fold", "selected-guides"));
+    let count = first.style.guides.len();
+    let summary = match count {
+        0 => None,
+        1 => Some("1 guide".to_string()),
+        n => Some(format!("{n} guides")),
+    };
     let mut add = false;
-    let title = section_header_add(ui, "Guides", first.style.guides.is_empty(), |ui| {
-        add = add_remove(ui, true, "Add guide");
-    });
-    if add || title {
+    let (title_clicked, open) = accordion_header(
+        ui,
+        id,
+        "Guides",
+        count == 0,
+        true,
+        false,
+        summary.as_deref(),
+        |ui| {
+            add = add_remove(ui, true, "Add guide");
+        },
+    );
+    if add || title_clicked {
+        ui.data_mut(|d| d.insert_temp(id, true));
         apply(ed, "guides", ids, |n| {
             // New entries go on top, like a new shadow.
             n.style.guides.insert(0, Guide::default());
         });
     }
-    for (i, g) in first.style.guides.clone().into_iter().enumerate() {
-        ui.push_id(("guide", i), |ui| row(ui, ed, ids, i, &g));
+    if count == 0 {
+        return;
     }
+    animated_body(ui, id, open || add, |ui| {
+        for (i, g) in first.style.guides.clone().into_iter().enumerate() {
+            ui.push_id(("guide", i), |ui| row(ui, ed, ids, i, &g));
+        }
+    });
 }
 
 fn row(ui: &mut Ui, ed: &mut Editor, ids: &[NodeId], i: usize, g: &Guide) {
